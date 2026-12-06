@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>SSH-QSICK 启动器</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="shell-body">
+  <div class="aurora" aria-hidden="true"></div>
+
+  <!-- 自绘标题栏：整条是拖拽区，按钮单独 no-drag -->
+  <header class="titlebar">
+    <img id="logo" class="logo small" alt="" />
+    <div class="titlebar-text">
+      <strong>SSH-QSICK</strong>
+      <span class="muted">启动器</span>
+    </div>
+    <span id="version" class="pill tiny-text">v0.1.0</span>
+    <div class="titlebar-spacer"></div>
+    <div class="titlebar-buttons">
+      <button id="win-min" class="win-btn" title="最小化"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+      <button id="win-max" class="win-btn" title="最大化"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x="2.2" y="2.2" width="5.6" height="5.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      <button id="win-close" class="win-btn danger" title="关闭"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4l5.2 5.2M7.6 2.4L2.4 7.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+    </div>
+  </header>
+
+  <!-- 左侧导航：概览（内嵌 WebUI）/ 控制台 / 设置 -->
+  <aside class="nav glass">
+    <nav class="nav-items">
+      <button class="nav-item active" data-view="home">
+        <span class="nav-icon nav-home-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/></svg></span><span>概览</span>
+        <span id="overview-status" class="nav-status-dot" title="QSICK 未运行" aria-label="QSICK 未运行"></span>
+      </button>
+      <button class="nav-item" data-view="webui">
+        <span class="nav-icon">▣</span><span>WebUI</span>
+      </button>
+      <button class="nav-item" id="nav-downloads" data-view="downloads">
+        <span class="nav-icon nav-download-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg></span><span>下载</span><span class="nav-dot" id="download-unread-dot" hidden></span>
+      </button>
+      <button class="nav-item" data-view="console">
+        <span class="nav-icon">&gt;_</span><span>控制台</span>
+      </button>
+      <button class="nav-item" data-view="settings">
+        <span class="nav-icon">⚙</span><span>设置</span>
+      </button>
+    </nav>
+
+  </aside>
+
+  <main class="content">
+    <!-- 概览 -->
+    <section class="view" id="view-home">
+      <header class="view-head glass">
+        <div>
+          <h1>概览</h1>
+          <p class="muted" id="install-dir-line">尚未选择安装目录</p>
+        </div>
+        <div class="actions">
+          <span id="run-state" class="pill tiny-text">未运行</span>
+          <button id="btn-start" class="btn accent">启动 QSICK</button>
+          <button id="btn-stop" class="btn ghost">停止</button>
+          <button id="btn-restart" class="btn ghost">重启</button>
+        </div>
+      </header>
+
+      <div class="info-grid">
+        <section class="card glass info-card">
+          <h2>启动器</h2>
+          <dl class="info-list">
+            <div><dt>版本</dt><dd id="info-launcher">—</dd></div>
+            <div><dt>安装目录</dt><dd id="info-dir">—</dd></div>
+            <div><dt>主题</dt><dd id="info-theme">—</dd></div>
+            <div><dt>构建</dt><dd id="info-build">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>QSICK</h2>
+          <dl class="info-list">
+            <div><dt>版本</dt><dd id="info-qsick">—</dd></div>
+            <div><dt>形态</dt><dd id="info-qsick-mode">—</dd></div>
+            <div><dt>Commit</dt><dd id="info-commit">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>运行环境</h2>
+          <dl class="info-list">
+            <div><dt>Python</dt><dd id="info-python">—</dd></div>
+            <div><dt>uv</dt><dd id="info-uv">—</dd></div>
+            <div><dt>Git</dt><dd id="info-git">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>运行状态</h2>
+          <dl class="info-list">
+            <div><dt>状态</dt><dd id="info-run">—</dd></div>
+            <div><dt>进程</dt><dd id="info-run-pid">—</dd></div>
+            <div><dt>已运行</dt><dd id="info-run-uptime">—</dd></div>
+            <div><dt>WebUI</dt><dd id="info-run-url">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>更新</h2>
+          <dl class="info-list">
+            <div><dt>本地</dt><dd id="info-update-local">—</dd></div>
+            <div><dt>远端</dt><dd id="info-update-latest">—</dd></div>
+            <div><dt>上次检查</dt><dd id="info-update-checked">—</dd></div>
+          </dl>
+          <button id="btn-check-update" class="btn ghost info-btn">检查更新</button>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>Manager 更新</h2>
+          <dl class="info-list">
+            <div><dt>运行中 SHA-256</dt><dd id="info-manager-sha" style="word-break:break-all">—</dd></div>
+            <div><dt>远端 SHA-256</dt><dd id="info-manager-latest" style="word-break:break-all">—</dd></div>
+            <div><dt>远端版本</dt><dd id="info-manager-tag">—</dd></div>
+          </dl>
+          <button id="btn-manager-update" class="btn ghost info-btn">检查更新</button>
+          <small class="hint" id="manager-update-status"></small>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>QQ 客户端</h2>
+          <dl class="info-list">
+            <div><dt>版本</dt><dd id="info-qq-version">—</dd></div>
+            <div><dt>文件</dt><dd id="info-qq-files">—</dd></div>
+            <div><dt>占用</dt><dd id="info-qq-size">—</dd></div>
+          </dl>
+          <p class="info-path" id="info-qq-path"></p>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>系统信息</h2>
+          <dl class="info-list">
+            <div><dt>系统</dt><dd id="info-os" class="clamp2">—</dd></div>
+            <div><dt>版本</dt><dd id="info-os-version">—</dd></div>
+            <div><dt>Build</dt><dd id="info-os-build">—</dd></div>
+            <div><dt>架构</dt><dd id="info-arch">—</dd></div>
+            <div><dt>WebView2</dt><dd id="info-webview2">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>磁盘占用</h2>
+          <dl class="info-list">
+            <div><dt>安装目录</dt><dd id="info-disk">—</dd></div>
+            <div><dt>文件数</dt><dd id="info-disk-files">—</dd></div>
+            <div><dt>可用</dt><dd id="info-disk-free">—</dd></div>
+            <div><dt>总容量</dt><dd id="info-disk-total">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>天气</h2>
+          <dl class="info-list">
+            <div><dt>状况</dt><dd id="info-weather">—</dd></div>
+            <div><dt>温度</dt><dd id="info-temp">—</dd></div>
+            <div><dt>体感</dt><dd id="info-feels">—</dd></div>
+            <div><dt>湿度 / 风</dt><dd id="info-humwind">—</dd></div>
+            <div><dt>今日</dt><dd id="info-highlow">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>位置</h2>
+          <dl class="info-list">
+            <div><dt>城市</dt><dd id="info-city">—</dd></div>
+            <div><dt>地区</dt><dd id="info-region">—</dd></div>
+            <div><dt>坐标</dt><dd id="info-coord">—</dd></div>
+            <div><dt>时区</dt><dd id="info-tz">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>网络</h2>
+          <dl class="info-list">
+            <div><dt>状态</dt><dd id="info-online">—</dd></div>
+            <div><dt>公网 IP</dt><dd id="info-ip">—</dd></div>
+            <div><dt>运营商</dt><dd id="info-isp" class="clamp2">—</dd></div>
+            <div><dt>延迟</dt><dd id="info-latency">—</dd></div>
+            <div><dt>更新</dt><dd id="info-net-updated">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>快捷操作</h2>
+          <div class="link-actions">
+            <button id="btn-open-dir" class="btn ghost">打开安装目录</button>
+            <button id="btn-open-config" class="btn ghost">打开配置文件</button>
+            <button id="btn-open-logs" class="btn ghost">打开日志目录</button>
+          </div>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>链接</h2>
+          <div class="link-actions">
+            <button id="btn-site" class="btn ghost">打开站点</button>
+            <button id="btn-repo" class="btn ghost">前往 GitHub 仓库</button>
+          </div>
+        </section>
+
+        <section class="card glass info-card">
+          <h2>端口</h2>
+          <dl class="info-list">
+            <div><dt>WebUI</dt><dd id="info-webui">—</dd></div>
+            <div><dt>OneBot</dt><dd id="info-onebot">—</dd></div>
+          </dl>
+        </section>
+      </div>
+    </section>
+
+    <!-- WebUI：独立一页 -->
+    <section class="view" id="view-webui" hidden>
+      <header class="view-head glass">
+        <div>
+          <h1>WebUI</h1>
+          <p class="muted" id="webui-state">QSICK 未运行</p>
+        </div>
+        <div class="actions">
+          <button id="btn-webui-load" class="btn ghost">加载</button>
+          <button id="btn-webui-refresh" class="btn ghost">刷新</button>
+          <button id="btn-webui-browser" class="btn ghost" hidden>在浏览器打开</button>
+        </div>
+      </header>
+
+      <section class="webui-wrap glass">
+        <div class="webui-stage">
+          <iframe id="webui-frame" title="QSICK WebUI" hidden></iframe>
+          <div id="webui-empty" class="webui-empty">
+            <div class="webui-empty-icon">▣</div>
+            <p>启动 QSICK 后，WebUI 会内嵌在这里。</p>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- 下载 -->
+    <section class="view" id="view-downloads" hidden>
+      <header class="view-head glass">
+        <div>
+          <h1>下载</h1>
+          <p class="muted" id="download-dir-line">—</p>
+        </div>
+        <div class="actions">
+          <button id="btn-open-downloads" class="btn accent">在资源管理器中打开下载文件夹</button>
+        </div>
+      </header>
+      <section class="card glass downloads-card">
+        <div id="download-list" class="download-list"></div>
+      </section>
+    </section>
+
+    <!-- 控制台 -->
+    <section class="view" id="view-console" hidden>
+      <header class="view-head glass">
+        <div>
+          <h1>控制台</h1>
+          <p class="muted">QSICK 的标准输出（logs\console.log 实时跟随）</p>
+        </div>
+        <button id="btn-console-clear" class="btn ghost">清空视图</button>
+      </header>
+      <section class="card glass console-full">
+        <pre id="console" class="console"></pre>
+      </section>
+    </section>
+
+    <!-- 设置 -->
+    <section class="view" id="view-settings" hidden>
+      <header class="view-head glass">
+        <div>
+          <h1>设置</h1>
+          <p class="muted">安装位置与当前环境</p>
+        </div>
+        <button id="btn-choose-dir" class="btn">选择上级目录</button>
+      </header>
+
+      <div class="settings-grid">
+        <section class="card glass">
+          <h2>环境</h2>
+          <ul id="env-list" class="env"></ul>
+        </section>
+
+        <section class="card glass">
+          <h2>更新</h2>
+          <label class="switch-row" for="skip-update">
+            <span>
+              <strong>跳过更新检查</strong>
+              <small>向导里不再检查新版本，主界面也不显示检查按钮</small>
+            </span>
+            <input type="checkbox" id="skip-update" class="switch" />
+          </label>
+        </section>
+
+        <section class="card glass">
+          <h2>下载</h2>
+          <p class="faint" id="download-dir-value" style="margin:0 0 10px">—</p>
+          <button id="btn-choose-download-dir" class="btn ghost sm">更改默认下载位置</button>
+        </section>
+
+        <section class="card glass">
+          <h2>启动</h2>
+          <label class="switch-row" for="start-with-windows">
+            <span>
+              <strong>开机自启动</strong>
+              <small>登录 Windows 时静默运行（计划任务、最高权限，不弹 UAC）</small>
+            </span>
+            <input type="checkbox" id="start-with-windows" class="switch" />
+          </label>
+          <label class="switch-row" for="auto-start-qsick" style="margin-top:14px">
+            <span>
+              <strong>自动启动 QSICK</strong>
+              <small>启动器就绪后自动拉起 QSICK，不必再点「启动」</small>
+            </span>
+            <input type="checkbox" id="auto-start-qsick" class="switch" />
+          </label>
+        </section>
+
+        <section class="card glass">
+          <h2>外观</h2>
+          <label class="field">
+            <span>主题</span>
+            <select id="theme-mode">
+              <option value="system">跟随系统</option>
+              <option value="light">浅色</option>
+              <option value="dark">深色</option>
+            </select>
+          </label>
+        </section>
+
+      </div>
+    </section>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card glass">
+      <h2 id="modal-title">提示</h2>
+      <p id="modal-body" class="muted"></p>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <script src="/ui-kit.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

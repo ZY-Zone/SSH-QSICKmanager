@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>SSH-QSICK 连接助手</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="wizard-body">
+  <div class="aurora" aria-hidden="true"></div>
+
+  <!-- 自绘标题栏：整条是拖拽区，按钮单独 no-drag -->
+  <header class="titlebar wizard-titlebar">
+    <img id="logo" class="logo small" alt="" />
+    <div class="titlebar-text">
+      <strong>SSH-QSICK</strong>
+    </div>
+    <div class="titlebar-spacer"></div>
+    <div class="titlebar-buttons">
+      <button id="win-min" class="win-btn" title="最小化"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+      <button id="win-close" class="win-btn danger" title="关闭"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4l5.2 5.2M7.6 2.4L2.4 7.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+    </div>
+  </header>
+
+  <main class="wizard-main glass">
+    <section id="server-gate" class="server-gate" hidden>
+      <div class="wizard-title">
+        <h1>连接服务器</h1>
+        <p class="muted" id="server-sub">SSH-QSICK 先连接 Linux 服务器，再在服务器上检查、安装和启动 QSICK</p>
+      </div>
+      <div class="server-form">
+        <label>连接方式
+          <select id="server-auth">
+            <option value="password">密码连接</option>
+            <option value="key">秘钥连接</option>
+          </select>
+        </label>
+        <div id="server-password-row">
+          <label>密码
+            <input id="server-password" type="password" autocomplete="current-password" placeholder="SSH 密码" />
+          </label>
+          <label class="check"><input id="server-remember" type="checkbox" /> 记住密码</label>
+        </div>
+        <div id="server-key-row" hidden>
+          <label>私钥文件
+            <input id="server-key" type="text" readonly placeholder="选择私钥文件" />
+          </label>
+          <button id="server-key-pick" type="button" class="btn ghost">选择秘钥…</button>
+        </div>
+        <div class="server-target">
+          <label>用户
+            <input id="server-user" type="text" autocomplete="username" placeholder="用户名" />
+          </label>
+          <span class="at">@</span>
+          <label>地址
+            <input id="server-host" type="text" autocomplete="url" placeholder="IP 或域名" />
+          </label>
+        </div>
+        <div class="server-actions">
+          <button id="server-connect" type="button" class="btn accent">确认连接</button>
+          <span id="server-error" class="server-error" role="alert"></span>
+        </div>
+        <p class="faint tiny-text">连接成功后，后续环境检查、安装和运行都在目标 Linux 服务器上执行。</p>
+      </div>
+    </section>
+
+    <div id="wizard-content" hidden>
+    <div class="wizard-title">
+      <h1>准备环境</h1>
+      <p class="muted" id="wizard-sub">检查服务器上的 uv、Python、QSICK、LinuxQQ 与依赖库</p>
+      <div class="dir-row">
+        <button id="btn-dir" class="btn ghost tiny">选择上级目录</button>
+        <span id="dir-text" class="muted tiny-text">尚未选择</span>
+      </div>
+    </div>
+
+    <div id="steps" class="steps" aria-live="polite"></div>
+
+    <div class="progress-wrap">
+      <div class="progress"><div id="progress-bar" class="progress-bar"></div></div>
+      <div class="progress-meta">
+        <span id="progress-label">就绪</span>
+        <span id="progress-percent" class="muted">0%</span>
+      </div>
+    </div>
+
+    <!-- 检出缺失时展开：先选下载源，再点「开始下载」 -->
+    <div id="fix-panel" class="fix-panel" hidden>
+      <div class="fix-row">
+        <span id="fix-title" class="fix-title">需要处理</span>
+        <select id="fix-source" class="fix-select"></select>
+      </div>
+      <div class="fix-actions">
+        <button id="btn-fix" class="btn primary">开始下载</button>
+        <button id="btn-file" class="btn ghost" hidden>选择已有安装包…</button>
+        <button id="btn-dir-qsick" class="btn ghost" hidden>选择已有 QSICK 目录…</button>
+        <button id="btn-skip" class="btn ghost">跳过</button>
+        <span id="fix-hint" class="muted tiny-text">选好下载源后点「开始下载」</span>
+      </div>
+    </div>
+
+    <div class="wizard-foot">
+      <span id="wizard-hint" class="muted tiny-text"></span>
+      <button id="btn-done" class="btn accent" hidden>进入启动器</button>
+    </div>
+    </div>
+  </main>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card glass">
+      <h2 id="modal-title">提示</h2>
+      <p id="modal-body" class="muted"></p>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <script src="/ui-kit.js"></script>
+  <script src="/setup.js"></script>
+</body>
+</html>

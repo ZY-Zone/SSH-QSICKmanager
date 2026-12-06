@@ -1,0 +1,425 @@
+package launcher
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+const serverRepoURL = "https://github.com/ZY-Zone/QSICK--QQ_NT-Bridge.git"
+const serverArchiveURL = "https://github.com/ZY-Zone/QSICK--QQ_NT-Bridge/archive/refs/heads/main.tar.gz"
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
+}
+
+func (l *Launcher) background(step string, job func(context.Context) error) {
+	l.mu.Lock()
+	l.progress.set(step, "准备中", "", 0, 0, true)
+	l.mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		if err := job(ctx); err != nil {
+			l.progress.logf("失败：%v", err)
+			l.progress.setError(step, err)
+			return
+		}
+	}()
+}
+
+func (l *Launcher) InstallUV() string {
+	l.background("uv", func(ctx context.Context) error {
+		l.progress.logf("在服务器上安装 uv")
+		script := `export PATH="$HOME/.local/bin:$PATH"
+if ! command -v curl >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then apt-get update && apt-get install -y curl; else sudo -n apt-get update && sudo -n apt-get install -y curl; fi
+  elif command -v dnf >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then dnf install -y curl; else sudo -n dnf install -y curl; fi
+  elif command -v pacman >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then pacman -Sy --noconfirm curl; else sudo -n pacman -Sy --noconfirm curl; fi
+  elif command -v zypper >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then zypper --non-interactive install curl; else sudo -n zypper --non-interactive install curl; fi
+  elif command -v apk >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then apk add curl; else sudo -n apk add curl; fi
+  else
+    echo "curl is missing and this distribution is not supported automatically" >&2
+    exit 1
+  fi
+fi
+curl -LsSf https://astral.sh/uv/install.sh | sh`
+		output, err := l.run(ctx, script)
+		if output != "" {
+			l.progress.logf("%s", output)
+		}
+		if err != nil {
+			return err
+		}
+		l.progress.finish("服务器上的 uv 已安装")
+		return nil
+	})
+	return "started"
+}
+
+func (l *Launcher) InstallScreen() string {
+	l.background("screen", func(ctx context.Context) error {
+		script := `if command -v screen >/dev/null 2>&1; then screen --version; exit 0; fi
+if command -v apt-get >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ]; then apt-get update && apt-get install -y screen; else sudo -n apt-get update && sudo -n apt-get install -y screen; fi
+elif command -v dnf >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ]; then dnf install -y screen; else sudo -n dnf install -y screen; fi
+elif command -v yum >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ]; then yum install -y screen; else sudo -n yum install -y screen; fi
+elif command -v pacman >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ]; then pacman -Sy --noconfirm screen; else sudo -n pacman -Sy --noconfirm screen; fi
+elif command -v zypper >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ]; then zypper --non-interactive install screen; else sudo -n zypper --non-interactive install screen; fi
+elif command -v apk >/dev/null 2>&1; then
+  if [ "$(id -u)" -eq 0 ]; then apk add screen; else sudo -n apk add screen; fi
+else
+  echo "screen is missing and this distribution is not supported automatically" >&2
+  exit 1
+fi`
+		output, err := l.run(ctx, script)
+		if output != "" {
+			l.progress.logf("%s", output)
+		}
+		if err != nil {
+			return err
+		}
+		l.progress.finish("服务器上的 screen 已安装")
+		return nil
+	})
+	return "started"
+}
+
+func (l *Launcher) InstallPython() string {
+	l.background("python", func(ctx context.Context) error {
+		script := `export PATH="$HOME/.local/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then echo "uv is not installed" >&2; exit 1; fi
+uv python install 3.12`
+		output, err := l.run(ctx, script)
+		if output != "" {
+			l.progress.logf("%s", output)
+		}
+		if err != nil {
+			return err
+		}
+		l.progress.finish("服务器上的 Python 已准备")
+		return nil
+	})
+	return "started"
+}
+
+func (l *Launcher) InstallQSICK() string {
+	l.background("qsick", func(ctx context.Context) error {
+		l.mu.Lock()
+		dir := l.settings.InstallDir
+		l.mu.Unlock()
+		if dir == "" {
+			return errorsNew("服务器安装目录为空，请重新连接服务器")
+		}
+		q := shellQuote(dir)
+		script := fmt.Sprintf(`set -e
+mkdir -p %s
+command -v git >/dev/null 2>&1 || {
+  if command -v apt-get >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then apt-get update && apt-get install -y git; else sudo -n apt-get update && sudo -n apt-get install -y git; fi
+  elif command -v dnf >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then dnf install -y git; else sudo -n dnf install -y git; fi
+  elif command -v pacman >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then pacman -Sy --noconfirm git; else sudo -n pacman -Sy --noconfirm git; fi
+  elif command -v zypper >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then zypper --non-interactive install git; else sudo -n zypper --non-interactive install git; fi
+  elif command -v apk >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then apk add git; else sudo -n apk add git; fi
+  else
+    echo "git is missing and this distribution is not supported automatically" >&2
+    exit 1
+  fi
+}
+if ! command -v node >/dev/null 2>&1 || ! command -v Xvfb >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then apt-get install -y nodejs npm xvfb ffmpeg dpkg binutils tar xz-utils screen; else sudo -n apt-get install -y nodejs npm xvfb ffmpeg dpkg binutils tar xz-utils screen; fi
+  elif command -v dnf >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then dnf install -y nodejs npm xorg-x11-server-Xvfb ffmpeg dpkg binutils tar xz screen; else sudo -n dnf install -y nodejs npm xorg-x11-server-Xvfb ffmpeg dpkg binutils tar xz screen; fi
+  elif command -v pacman >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then pacman -Sy --noconfirm nodejs npm xorg-server-xvfb ffmpeg dpkg binutils tar xz screen; else sudo -n pacman -Sy --noconfirm nodejs npm xorg-server-xvfb ffmpeg dpkg binutils tar xz screen; fi
+  elif command -v zypper >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then zypper --non-interactive install nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; else sudo -n zypper --non-interactive install nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; fi
+  elif command -v apk >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then apk add nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; else sudo -n apk add nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; fi
+  fi
+fi
+if [ -d %s/.git ]; then
+  git -C %s remote set-url origin %s
+  git -C %s fetch --depth 1 origin main
+  git -C %s reset --hard origin/main
+elif [ -f %s/pyproject.toml ]; then
+  :
+else
+  git clone --depth 1 %s %s
+fi
+if [ -f %s/pyproject.toml ]; then
+  cd %s
+  export PATH="$HOME/.local/bin:$PATH"
+  uv sync
+fi
+`, q, q, q, shellQuote(serverRepoURL), q, q, q, shellQuote(serverRepoURL), q, q, q)
+		output, err := l.run(ctx, script)
+		if output != "" {
+			l.progress.logf("%s", output)
+		}
+		if err != nil {
+			return err
+		}
+		l.progress.finish("服务器上的 QSICK 已安装")
+		return nil
+	})
+	return "started"
+}
+
+func (l *Launcher) FetchRuntime() string {
+	l.background("runtime", func(ctx context.Context) error {
+		l.mu.Lock()
+		dir := l.settings.InstallDir
+		l.mu.Unlock()
+		if dir == "" {
+			return errorsNew("服务器安装目录为空")
+		}
+		q := shellQuote(dir)
+		script := fmt.Sprintf(`set -e
+cd %s
+export PATH="$HOME/.local/bin:$PATH"
+uv run python -c 'from pathlib import Path; from qsick.runtime_fetch import ensure_runtime; ensure_runtime(Path("headlessClient/Pipe"))'
+`, q)
+		output, err := l.run(ctx, script)
+		if output != "" {
+			l.progress.logf("%s", output)
+		}
+		if err != nil {
+			return err
+		}
+		l.progress.finish("服务器上的 LinuxQQ 客户端已准备")
+		return nil
+	})
+	return "started"
+}
+
+func (l *Launcher) SyncDeps() string {
+	l.background("deps", func(ctx context.Context) error {
+		l.mu.Lock()
+		dir := l.settings.InstallDir
+		l.mu.Unlock()
+		if dir == "" {
+			return errorsNew("服务器安装目录为空")
+		}
+		q := shellQuote(dir)
+		script := fmt.Sprintf(`set -e
+cd %s
+export PATH="$HOME/.local/bin:$PATH"
+uv sync
+`, q)
+		output, err := l.run(ctx, script)
+		if output != "" {
+			l.progress.logf("%s", output)
+		}
+		if err != nil {
+			return err
+		}
+		l.progress.finish("服务器依赖已同步")
+		return nil
+	})
+	return "started"
+}
+
+func errorsNew(text string) error { return fmt.Errorf("%s", text) }
+
+func (l *Launcher) WebUIURL() string {
+	l.mu.Lock()
+	host := strings.TrimSpace(l.settings.Server.Host)
+	l.mu.Unlock()
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	// If the connection form accepted host:port (SSH port), the WebUI host is
+	// still only the host part; the WebUI port comes from qsick.json.
+	if parsed, _, err := net.SplitHostPort(host); err == nil {
+		host = parsed
+	}
+	host = strings.Trim(host, "[]")
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(l.remoteWebUIPort())) + "/"
+}
+
+func (l *Launcher) WebUIEntryURL() string {
+	base := strings.TrimRight(l.WebUIURL(), "/")
+	login := base + "/login?next=/"
+	client := &http.Client{Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Get(login)
+	if err != nil {
+		return login
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusOK, http.StatusFound, http.StatusSeeOther, http.StatusUnauthorized, http.StatusForbidden:
+		return login
+	default:
+		return base + "/"
+	}
+}
+
+func (l *Launcher) WebUIFramePolicy() FramePolicy {
+	client := &http.Client{Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Get(l.WebUIEntryURL())
+	if err != nil {
+		return FramePolicy{}
+	}
+	defer response.Body.Close()
+	if value := response.Header.Get("X-Frame-Options"); value != "" {
+		return FramePolicy{Blocked: true, Reason: "X-Frame-Options: " + value}
+	}
+	csp := strings.ToLower(response.Header.Get("Content-Security-Policy"))
+	if csp != "" && strings.Contains(csp, "frame-ancestors") &&
+		!strings.Contains(csp, "127.0.0.1") && !strings.Contains(csp, "localhost") && !strings.Contains(csp, "*") {
+		return FramePolicy{Blocked: true, Reason: "CSP frame-ancestors 不允许本机页面嵌入"}
+	}
+	return FramePolicy{}
+}
+
+func (l *Launcher) OpenWebUIInBrowser() error { return mygo.Shell.OpenExternal(l.WebUIEntryURL()) }
+func (l *Launcher) OpenWebUI() string         { return l.WebUIURL() }
+func (l *Launcher) WebUIPort() int            { return defaultWebUIPort }
+
+func (l *Launcher) Start() (string, error) {
+	l.mu.Lock()
+	dir := l.settings.InstallDir
+	l.mu.Unlock()
+	if dir == "" {
+		return "", errorsNew("还没有可用的服务器安装目录")
+	}
+	q := shellQuote(dir)
+	// screen is deliberate: closing SSH-QSICKmanager must not terminate QSICK.
+	// The session stays on the server after the SSH client (and the manager)
+	// disappear, and the next manager can find it again.
+	script := fmt.Sprintf(`set -e
+cd %s
+mkdir -p logs
+if ! command -v screen >/dev/null 2>&1; then
+  echo "screen is not installed; install it with the distribution package manager" >&2
+  exit 1
+fi
+if screen -ls 2>/dev/null | grep -q '[.]qsick-manager'; then
+  echo already
+  exit 0
+fi
+export PATH="$HOME/.local/bin:$PATH"
+chmod +x start.sh
+screen -L -dmS qsick-manager sh -lc 'export PATH="$HOME/.local/bin:$PATH" && export PYTHONPATH="$PWD/src" && exec ./start.sh'
+echo started
+`, q)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	output, err := l.run(ctx, script)
+	if err != nil {
+		return "", err
+	}
+	l.mu.Lock()
+	l.remotePID = 0
+	l.startedAt = time.Now().Unix()
+	l.mu.Unlock()
+	if strings.Contains(output, "started") {
+		l.progress.logf("已在服务器 screen 会话 qsick-manager 中启动 QSICK")
+	} else {
+		l.progress.logf("服务器上的 qsick-manager screen 会话已经存在")
+	}
+	return l.WebUIURL(), nil
+}
+
+func (l *Launcher) stopRemote(force bool) error {
+	l.mu.Lock()
+	dir := l.settings.InstallDir
+	l.mu.Unlock()
+	if dir == "" {
+		return nil
+	}
+	q := shellQuote(dir)
+	script := fmt.Sprintf(`cd %s || exit 0
+screen -S qsick-manager -X quit 2>/dev/null || true
+rm -f manager.pid
+`, q)
+	_, err := l.run(context.Background(), script)
+	return err
+}
+
+func (l *Launcher) Stop() error {
+	if err := l.stopRemote(false); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.remotePID = 0
+	l.mu.Unlock()
+	return nil
+}
+
+// StopOwned intentionally does nothing. QSICK runs inside a remote screen
+// session and must outlive this manager; the explicit "停止" button is the
+// only thing allowed to quit that session.
+func (l *Launcher) StopOwned() {}
+
+func (l *Launcher) Restart() (string, error) {
+	if err := l.Stop(); err != nil {
+		return "", err
+	}
+	return l.Start()
+}
+
+func (l *Launcher) RunState() RunStatus {
+	url := l.WebUIURL()
+	l.mu.Lock()
+	started := l.startedAt
+	l.mu.Unlock()
+	ours := false
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	output, err := l.run(ctx, `screen -ls 2>/dev/null | grep -q '[.]qsick-manager' && echo 1 || echo 0`)
+	cancel()
+	if err == nil && strings.TrimSpace(output) == "1" {
+		ours = true
+	}
+	busy := webUIReachable(url)
+	status := RunStatus{Ours: ours, External: busy && !ours, URL: url, StartedAt: started}
+	status.Running = ours || busy
+	switch {
+	case ours:
+		status.Hint = "运行中（服务器 screen 会话 qsick-manager）"
+	case status.External:
+		status.Hint = "服务器 WebUI 已有实例在运行（不是本启动器启动的，无法从这里停止）"
+	default:
+		status.Hint = "未运行"
+	}
+	return status
+}
+
+func (l *Launcher) Running() bool { return l.RunState().Running }
+
+func webUIReachable(rawURL string) bool {
+	// A plain TCP dial is not enough here: the local SSH forward listener accepts
+	// every connection even when the remote WebUI is down, which would make
+	// RunState claim an external instance is running. Ask HTTP through the
+	// forward instead and give the remote side a short deadline.
+	client := &http.Client{Timeout: 1200 * time.Millisecond}
+	response, err := client.Get(rawURL)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	return response.StatusCode < 500
+}
