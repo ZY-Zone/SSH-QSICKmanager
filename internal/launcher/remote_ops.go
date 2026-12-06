@@ -36,6 +36,11 @@ func (l *Launcher) background(step string, job func(context.Context) error) {
 			l.progress.setError(step, err)
 			return
 		}
+		// The setup wizard polls Check immediately after a job; do not let the
+		// two-second check cache report the state from before this operation.
+		l.checkMu.Lock()
+		l.checkAt = time.Time{}
+		l.checkMu.Unlock()
 	}()
 }
 
@@ -292,7 +297,14 @@ func (l *Launcher) FetchRuntime() string {
 		script := fmt.Sprintf(`set -e
 cd %s
 export PATH="$HOME/.local/bin:$PATH"
-uv run python - <<'PY'
+if [ ! -x .venv/bin/python ]; then
+  uv sync
+fi
+if [ ! -x .venv/bin/python ]; then
+  echo "服务器上的 .venv 未就绪，请先同步依赖" >&2
+  exit 1
+fi
+PYTHONPATH="$PWD/src" .venv/bin/python - <<'PY'
 import urllib.request
 from pathlib import Path
 from qsick import runtime_fetch
