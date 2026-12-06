@@ -81,6 +81,10 @@ type Launcher struct {
 	configEnsured bool
 	ensureMu      sync.Mutex
 
+	runMu     sync.Mutex
+	runAt     time.Time
+	runStatus RunStatus
+
 	remotePID int
 	startedAt int64
 }

@@ -147,6 +147,29 @@ func linuxRuntimeProgress(line string, total *float64) (string, float64, bool) {
 	return "", 0, false
 }
 
+func (l *Launcher) uvIndexURL() string {
+	l.mu.Lock()
+	mirror := strings.TrimSpace(strings.ToLower(l.settings.UVMirror))
+	l.mu.Unlock()
+	switch mirror {
+	case "tsinghua":
+		return "https://pypi.tuna.tsinghua.edu.cn/simple"
+	case "aliyun":
+		return "https://mirrors.aliyun.com/pypi/simple"
+	case "ustc":
+		return "https://pypi.mirrors.ustc.edu.cn/simple"
+	default:
+		return ""
+	}
+}
+
+func uvIndexEnv(index string) string {
+	if index == "" {
+		return ""
+	}
+	return "UV_DEFAULT_INDEX=" + shellQuote(index) + " "
+}
+
 func (l *Launcher) InstallUV() string {
 	l.background("uv", func(ctx context.Context) error {
 		l.progress.logf("在服务器上安装 uv")
@@ -228,6 +251,7 @@ func (l *Launcher) InstallQSICK() string {
 			return errorsNew("服务器安装目录为空，请重新连接服务器")
 		}
 		q := shellQuote(dir)
+		uvEnv := uvIndexEnv(l.uvIndexURL())
 		script := fmt.Sprintf(`set -e
 mkdir -p %s
 command -v git >/dev/null 2>&1 || {
@@ -271,9 +295,9 @@ fi
 if [ -f %s/pyproject.toml ]; then
   cd %s
   export PATH="$HOME/.local/bin:$PATH"
-  uv sync
+  %suv sync
 fi
-`, q, q, q, shellQuote(serverRepoURL), q, q, q, shellQuote(serverRepoURL), q, q, q)
+`, q, q, q, shellQuote(serverRepoURL), q, q, q, shellQuote(serverRepoURL), q, q, q, uvEnv)
 		if err := l.streamRemote(ctx, "qsick", script, nil); err != nil {
 			return err
 		}
@@ -292,13 +316,14 @@ func (l *Launcher) FetchRuntime() string {
 			return errorsNew("服务器安装目录为空")
 		}
 		q := shellQuote(dir)
+		uvEnv := uvIndexEnv(l.uvIndexURL())
 		// The download itself is QSICK's server-side six-thread downloader.
 		// The manager only relays its progress lines over SSH.
 		script := fmt.Sprintf(`set -e
 cd %s
 export PATH="$HOME/.local/bin:$PATH"
 if [ ! -x .venv/bin/python ]; then
-  uv sync
+  %suv sync
 fi
 if [ ! -x .venv/bin/python ]; then
   echo "服务器上的 .venv 未就绪，请先同步依赖" >&2
@@ -324,7 +349,7 @@ def report(message):
 runtime_fetch.set_progress_sink(report)
 runtime_fetch.ensure_runtime(Path("headlessClient/Pipe"))
 PY
-`, q)
+`, q, uvEnv)
 		var total float64
 		err := l.streamRemote(ctx, "runtime", script, func(line string) (string, float64, bool) {
 			return linuxRuntimeProgress(line, &total)
@@ -347,11 +372,12 @@ func (l *Launcher) SyncDeps() string {
 			return errorsNew("服务器安装目录为空")
 		}
 		q := shellQuote(dir)
+		uvEnv := uvIndexEnv(l.uvIndexURL())
 		script := fmt.Sprintf(`set -e
 cd %s
 export PATH="$HOME/.local/bin:$PATH"
-uv sync
-`, q)
+%suv sync
+`, q, uvEnv)
 		if err := l.streamRemote(ctx, "deps", script, nil); err != nil {
 			return err
 		}
@@ -549,6 +575,10 @@ func (l *Launcher) Start() (string, error) {
 	script := fmt.Sprintf(`set -e
 cd %s
 mkdir -p logs
+if [ ! -x .venv/bin/python ]; then
+  echo "服务器依赖尚未同步，请先在向导里完成依赖库同步" >&2
+  exit 1
+fi
 if ! command -v screen >/dev/null 2>&1; then
   echo "screen is not installed; install it with the distribution package manager" >&2
   exit 1
@@ -559,7 +589,7 @@ if screen -ls 2>/dev/null | grep -q '[.]qsick-manager'; then
 fi
 export PATH="$HOME/.local/bin:$PATH"
 chmod +x start.sh
-screen -L -dmS qsick-manager sh -lc 'export PATH="$HOME/.local/bin:$PATH" && export PYTHONPATH="$PWD/src" && exec ./start.sh'
+screen -L -dmS qsick-manager sh -lc 'export PATH="$HOME/.local/bin:$PATH" && export PYTHONPATH="$PWD/src" && exec uv run --no-sync qsick'
 echo started
 `, q)
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
@@ -572,6 +602,7 @@ echo started
 	l.remotePID = 0
 	l.startedAt = time.Now().Unix()
 	l.mu.Unlock()
+	l.invalidateRunStatus()
 	if strings.Contains(output, "started") {
 		l.progress.logf("已在服务器 screen 会话 qsick-manager 中启动 QSICK")
 	} else {
@@ -603,6 +634,7 @@ func (l *Launcher) Stop() error {
 	l.mu.Lock()
 	l.remotePID = 0
 	l.mu.Unlock()
+	l.invalidateRunStatus()
 	return nil
 }
 
@@ -618,13 +650,27 @@ func (l *Launcher) Restart() (string, error) {
 	return l.Start()
 }
 
+func (l *Launcher) invalidateRunStatus() {
+	l.runMu.Lock()
+	l.runAt = time.Time{}
+	l.runMu.Unlock()
+}
+
 func (l *Launcher) RunState() RunStatus {
+	// The main window polls every 2.5 s. A slow SSH channel used to make two
+	// overlapping screen checks race, which made the Start button flicker.
+	// Keep one short-lived authoritative result and serialize the check.
+	l.runMu.Lock()
+	defer l.runMu.Unlock()
+	if time.Since(l.runAt) < 2*time.Second {
+		return l.runStatus
+	}
 	url := l.WebUIURL()
 	l.mu.Lock()
 	started := l.startedAt
 	l.mu.Unlock()
 	ours := false
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	output, err := l.run(ctx, `screen -ls 2>/dev/null | grep -q '[.]qsick-manager' && echo 1 || echo 0`)
 	cancel()
 	if err == nil && strings.TrimSpace(output) == "1" {
@@ -634,13 +680,17 @@ func (l *Launcher) RunState() RunStatus {
 	status := RunStatus{Ours: ours, External: busy && !ours, URL: url, StartedAt: started}
 	status.Running = ours || busy
 	switch {
-	case ours:
+	case ours && busy:
 		status.Hint = "运行中（服务器 screen 会话 qsick-manager）"
+	case ours:
+		status.Hint = "启动中（screen 已运行，WebUI 尚未监听）"
 	case status.External:
 		status.Hint = "服务器 WebUI 已有实例在运行（不是本启动器启动的，无法从这里停止）"
 	default:
 		status.Hint = "未运行"
 	}
+	l.runAt = time.Now()
+	l.runStatus = status
 	return status
 }
 
