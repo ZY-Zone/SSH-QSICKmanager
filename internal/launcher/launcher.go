@@ -89,6 +89,11 @@ type Launcher struct {
 	updateAt   time.Time
 	updateStep Step
 
+	managerHashOnce sync.Once
+	managerHash     string
+	managerHashErr  error
+	managerUpdate   managerUpdateCache
+
 	remotePID int
 	startedAt int64
 }
@@ -778,7 +783,7 @@ func (l *Launcher) Info() Info {
 			info.OneBot.Port = onebot
 		}
 	}
-	info.Manager.Checked = false
+	info.Manager = l.managerUpdateInfo()
 	if !state.Connected {
 		return info
 	}
@@ -935,11 +940,6 @@ func (l *Launcher) SetStartupOptions(startWithWindows, autoStartQSICK bool) erro
 	return saveSettings(settings)
 }
 
-func (l *Launcher) CheckManagerUpdate() string {
-	return "SSH 版启动器不提供自身在线更新"
-}
-func (l *Launcher) DownloadManagerUpdate() string        { return "unavailable" }
-func (l *Launcher) ManagerUpdateInfo() ManagerUpdateInfo { return ManagerUpdateInfo{} }
 func (l *Launcher) CheckUpdate() string {
 	l.updateMu.Lock()
 	l.updateAt = time.Time{}
