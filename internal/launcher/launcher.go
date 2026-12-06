@@ -85,6 +85,10 @@ type Launcher struct {
 	runAt     time.Time
 	runStatus RunStatus
 
+	updateMu   sync.Mutex
+	updateAt   time.Time
+	updateStep Step
+
 	remotePID int
 	startedAt int64
 }
@@ -214,6 +218,9 @@ func (l *Launcher) ConnectServer(input ServerInput) error {
 		l.remote = remote
 		l.connErr = nil
 		l.configEnsured = false
+		l.updateMu.Lock()
+		l.updateAt = time.Time{}
+		l.updateMu.Unlock()
 		l.settings.Server = ServerSettings{
 			Host: input.Host, Port: input.Port, User: input.User,
 			Auth: input.Auth, KeyPath: input.KeyPath, Remember: input.Remember,
@@ -374,6 +381,63 @@ func (l *Launcher) Ready() bool {
 	return true
 }
 
+func (l *Launcher) updateCheckStep(ctx context.Context, info remoteInfo) Step {
+	l.updateMu.Lock()
+	if time.Since(l.updateAt) < 5*time.Minute {
+		step := l.updateStep
+		l.updateMu.Unlock()
+		return step
+	}
+	l.updateMu.Unlock()
+	step := Step{Key: "update", Label: "更新检查", State: "ok", Soft: true, Detail: "已安装"}
+	if !info.Installed {
+		step.Detail = "尚未安装 QSICK"
+	} else {
+		l.mu.Lock()
+		skip := l.settings.SkipUpdateCheck
+		dir := l.settings.InstallDir
+		l.mu.Unlock()
+		if skip {
+			step.Detail = "已在设置中跳过更新检查"
+		} else if dir != "" {
+			q := shellQuote(dir)
+			script := fmt.Sprintf("printf 'LOCAL='; git -C %s rev-parse HEAD 2>/dev/null || true; printf '\n'; printf 'REMOTE='; git -C %s ls-remote origin refs/heads/main 2>/dev/null | awk '{print $1}' | head -n1 || true; printf '\n'", q, q)
+			output, err := l.run(ctx, script)
+			var local, remote string
+			for _, line := range strings.Split(output, "\n") {
+				switch {
+				case strings.HasPrefix(line, "LOCAL="):
+					local = strings.TrimSpace(strings.TrimPrefix(line, "LOCAL="))
+				case strings.HasPrefix(line, "REMOTE="):
+					remote = strings.TrimSpace(strings.TrimPrefix(line, "REMOTE="))
+				}
+			}
+			switch {
+			case err != nil:
+				step.State = "warn"
+				step.Detail = "无法检查更新（服务器网络或 git 不可用）"
+			case remote == "":
+				step.State = "warn"
+				step.Detail = "无法获取远端版本（离线或未配置 origin）"
+			case local != "" && local == remote:
+				step.Detail = "已是最新 " + local[:min(7, len(local))]
+			case remote != "":
+				step.State = "warn"
+				step.Fix = "update"
+				if len(remote) > 7 {
+					remote = remote[:7]
+				}
+				step.Detail = "有新版本 " + remote
+			}
+		}
+	}
+	l.updateMu.Lock()
+	l.updateAt = time.Now()
+	l.updateStep = step
+	l.updateMu.Unlock()
+	return step
+}
+
 func (l *Launcher) Check() []Step {
 	l.checkMu.Lock()
 	if time.Since(l.checkAt) < 2*time.Second && len(l.checkSteps) > 0 {
@@ -435,11 +499,7 @@ func (l *Launcher) Check() []Step {
 		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "fail",
 			Detail: "未准备 LinuxQQ 客户端", Fix: "runtime"})
 	}
-	latest := "已安装"
-	if info.Commit != "" {
-		latest = "当前版本 " + info.Commit
-	}
-	steps = append(steps, Step{Key: "update", Label: "更新检查", State: "ok", Detail: latest, Soft: true})
+	steps = append(steps, l.updateCheckStep(ctx, info))
 	if info.VenvOK {
 		steps = append(steps, Step{Key: "deps", Label: "依赖库", State: "ok", Detail: "uv 虚拟环境已就绪"})
 	} else {
@@ -870,11 +930,30 @@ func (l *Launcher) SetStartupOptions(startWithWindows, autoStartQSICK bool) erro
 func (l *Launcher) CheckManagerUpdate() string {
 	return "SSH 版启动器不提供自身在线更新"
 }
-func (l *Launcher) DownloadManagerUpdate() string           { return "unavailable" }
-func (l *Launcher) ManagerUpdateInfo() ManagerUpdateInfo    { return ManagerUpdateInfo{} }
-func (l *Launcher) CheckUpdate() string                     { return "started" }
-func (l *Launcher) SkipUpdate() string                      { return "skipped" }
-func (l *Launcher) UpdateInfo() UpdateInfo                  { return UpdateInfo{Checked: true, Current: "source"} }
+func (l *Launcher) DownloadManagerUpdate() string        { return "unavailable" }
+func (l *Launcher) ManagerUpdateInfo() ManagerUpdateInfo { return ManagerUpdateInfo{} }
+func (l *Launcher) CheckUpdate() string {
+	l.updateMu.Lock()
+	l.updateAt = time.Time{}
+	l.updateMu.Unlock()
+	return "started"
+}
+
+func (l *Launcher) SkipUpdate() string {
+	l.mu.Lock()
+	l.settings.SkipUpdateCheck = true
+	settings := l.settings
+	l.mu.Unlock()
+	_ = saveSettings(settings)
+	l.updateMu.Lock()
+	l.updateAt = time.Time{}
+	l.updateMu.Unlock()
+	return "skipped"
+}
+
+func (l *Launcher) UpdateInfo() UpdateInfo {
+	return UpdateInfo{Checked: true, Current: "source"}
+}
 func (l *Launcher) ChooseRuntimeInstaller() (string, error) { return "", nil }
 func (l *Launcher) UseRuntimeInstaller(path string) string  { return "" }
 func (l *Launcher) Quit()                                   { go mygo.App.Quit() }

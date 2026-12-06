@@ -41,6 +41,9 @@ func (l *Launcher) background(step string, job func(context.Context) error) {
 		l.checkMu.Lock()
 		l.checkAt = time.Time{}
 		l.checkMu.Unlock()
+		l.updateMu.Lock()
+		l.updateAt = time.Time{}
+		l.updateMu.Unlock()
 	}()
 }
 
@@ -501,6 +504,9 @@ func (l *Launcher) setRemoteInstallDir(dir string) error {
 	l.configMu.Lock()
 	l.configAt = time.Time{}
 	l.configMu.Unlock()
+	l.updateMu.Lock()
+	l.updateAt = time.Time{}
+	l.updateMu.Unlock()
 	return nil
 }
 

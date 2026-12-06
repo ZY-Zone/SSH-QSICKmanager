@@ -608,37 +608,9 @@ async function refresh() {
         if (follow) box.scrollTop = box.scrollHeight;
       }
     }
-    syncMissingModal(state.info);
-  } catch (error) {
+    } catch (error) {
     log("读取状态失败：" + describe(error));
   }
-}
-
-// syncMissingModal 处理"没装 QSICK"的提示。
-//
-// 主窗口在启动时是隐藏的，但页面已经会开始轮询；如果安装之前它刷新过一次，
-// 弹窗会一直挂着，等引导完成、主窗口显示出来时就变成"流程走完了还弹没装"。
-// 所以：安装好之后主动关掉它；窗口不可见时不弹。
-let missingModalOpen = false;
-
-function syncMissingModal(info) {
-  if (info.qsick.installed) {
-    if (missingModalOpen) {
-      el("modal").hidden = true;
-      missingModalOpen = false;
-    }
-    return;
-  }
-  if (missingModalOpen || document.visibilityState !== "visible") return;
-  missingModalOpen = true;
-  showModal({
-    title: "还没有可用的 QSICK",
-    body: "先打开安装向导把它拉下来，再回来启动。",
-    actions: [
-      { label: "打开安装向导", kind: "primary", onClick: () => { missingModalOpen = false; call("UI.ShowSetup"); } },
-      { label: "退出启动器", kind: "ghost", onClick: () => { missingModalOpen = false; call("UI.Quit"); } },
-    ],
-  });
 }
 
 /* ----------------------------------------------------------- 操作 */
