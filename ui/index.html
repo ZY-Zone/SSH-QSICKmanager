@@ -275,7 +275,10 @@
           <h1>设置</h1>
           <p class="muted">安装位置与当前环境</p>
         </div>
-        <button id="btn-choose-dir" class="btn">选择上级目录</button>
+        <div class="settings-actions">
+          <button id="btn-choose-dir" class="btn">选择上级目录</button>
+          <button id="btn-choose-existing-dir" class="btn ghost">使用已有 QSICK 目录…</button>
+        </div>
       </header>
 
       <div class="settings-grid">
@@ -335,7 +338,27 @@
     </section>
   </main>
 
-  <div id="modal" class="modal" hidden>
+  <div id="ssh-explorer" class="ssh-explorer" hidden>
+  <div class="ssh-explorer-card glass">
+    <div class="ssh-explorer-head">
+      <strong id="ssh-explorer-title">选择服务器目录</strong>
+      <button type="button" class="btn ghost sm" id="ssh-explorer-close">关闭</button>
+    </div>
+    <div class="ssh-explorer-path">
+      <button type="button" class="btn ghost sm" id="ssh-explorer-up">↑ 上级</button>
+      <input id="ssh-explorer-path" type="text" spellcheck="false" placeholder="/home/user" />
+      <button type="button" class="btn ghost sm" id="ssh-explorer-go">前往</button>
+    </div>
+    <div id="ssh-explorer-list" class="ssh-explorer-list"></div>
+    <div class="ssh-explorer-foot">
+      <span id="ssh-explorer-error" class="server-error" role="alert"></span>
+      <button type="button" class="btn ghost" id="ssh-explorer-cancel">取消</button>
+      <button type="button" class="btn accent" id="ssh-explorer-select">选择此目录</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal" class="modal" hidden>
     <div class="modal-card glass">
       <h2 id="modal-title">提示</h2>
       <p id="modal-body" class="muted"></p>

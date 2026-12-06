@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	pathpkg "path"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -37,6 +39,109 @@ func (l *Launcher) background(step string, job func(context.Context) error) {
 	}()
 }
 
+func (l *Launcher) streamRemote(ctx context.Context, step, script string, parse func(string) (string, float64, bool)) error {
+	if err := l.ensureConnected(ctx); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	remote := l.remote
+	l.mu.Unlock()
+	if remote == nil {
+		return errors.New("SSH 连接已断开")
+	}
+	progress := 0.03
+	lastLabel := "执行中"
+	lastDetail := "等待服务器输出…"
+	var progressMu sync.Mutex
+	done := make(chan struct{})
+	var tickerWG sync.WaitGroup
+	tickerWG.Add(1)
+	go func() {
+		defer tickerWG.Done()
+		ticker := time.NewTicker(900 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				progressMu.Lock()
+				progress = math.Min(0.92, progress+0.006)
+				item := progress
+				label := lastLabel
+				progressMu.Unlock()
+				l.progress.set(step, label, lastDetail, item, 1, true)
+			}
+		}
+	}()
+	err := remote.Stream(ctx, script, func(line string) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return
+		}
+		l.progress.logf("%s", line)
+		label := "执行中"
+		detail := line
+		if strings.HasPrefix(detail, "QSICK_PROGRESS ") {
+			detail = strings.TrimSpace(strings.TrimPrefix(detail, "QSICK_PROGRESS "))
+		} else if strings.HasPrefix(detail, "QSICK_TOTAL ") {
+			detail = "已连接下载源"
+		}
+		progressMu.Lock()
+		item := progress
+		if parse != nil {
+			if parsedLabel, parsedItem, ok := parse(line); ok {
+				label = parsedLabel
+				if parsedItem >= 0 {
+					item = parsedItem
+					progress = math.Max(progress, parsedItem)
+				}
+			}
+		}
+		progress = math.Min(0.92, progress+0.012)
+		lastLabel = label
+		lastDetail = detail
+		progressMu.Unlock()
+		l.progress.set(step, label, detail, item, 1, true)
+	})
+	close(done)
+	tickerWG.Wait()
+	return err
+}
+
+func linuxRuntimeProgress(line string, total *float64) (string, float64, bool) {
+	if strings.HasPrefix(line, "QSICK_TOTAL ") {
+		value, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimPrefix(line, "QSICK_TOTAL ")), 64)
+		if err == nil && value > 0 {
+			*total = value
+			return "准备下载 LinuxQQ", 0.04, true
+		}
+		return "准备下载 LinuxQQ", -1, true
+	}
+	if strings.HasPrefix(line, "QSICK_PROGRESS ") {
+		message := strings.TrimSpace(strings.TrimPrefix(line, "QSICK_PROGRESS "))
+		if *total > 0 {
+			fields := strings.Fields(message)
+			for index, field := range fields {
+				valueText := ""
+				if field == "MB" && index > 0 {
+					valueText = fields[index-1]
+				} else if strings.HasSuffix(field, "MB") {
+					valueText = strings.TrimSuffix(field, "MB")
+				}
+				if valueText != "" {
+					value, err := strconv.ParseFloat(valueText, 64)
+					if err == nil && value >= 0 {
+						return "下载 LinuxQQ", math.Min(0.90, 0.05+0.85*(value*1024*1024 / *total)), true
+					}
+				}
+			}
+		}
+		return "下载 LinuxQQ", -1, true
+	}
+	return "", 0, false
+}
+
 func (l *Launcher) InstallUV() string {
 	l.background("uv", func(ctx context.Context) error {
 		l.progress.logf("在服务器上安装 uv")
@@ -58,11 +163,7 @@ if ! command -v curl >/dev/null 2>&1; then
   fi
 fi
 curl -LsSf https://astral.sh/uv/install.sh | sh`
-		output, err := l.run(ctx, script)
-		if output != "" {
-			l.progress.logf("%s", output)
-		}
-		if err != nil {
+		if err := l.streamRemote(ctx, "uv", script, nil); err != nil {
 			return err
 		}
 		l.progress.finish("服务器上的 uv 已安装")
@@ -90,11 +191,7 @@ else
   echo "screen is missing and this distribution is not supported automatically" >&2
   exit 1
 fi`
-		output, err := l.run(ctx, script)
-		if output != "" {
-			l.progress.logf("%s", output)
-		}
-		if err != nil {
+		if err := l.streamRemote(ctx, "screen", script, nil); err != nil {
 			return err
 		}
 		l.progress.finish("服务器上的 screen 已安装")
@@ -108,11 +205,7 @@ func (l *Launcher) InstallPython() string {
 		script := `export PATH="$HOME/.local/bin:$PATH"
 if ! command -v uv >/dev/null 2>&1; then echo "uv is not installed" >&2; exit 1; fi
 uv python install 3.12`
-		output, err := l.run(ctx, script)
-		if output != "" {
-			l.progress.logf("%s", output)
-		}
-		if err != nil {
+		if err := l.streamRemote(ctx, "python", script, nil); err != nil {
 			return err
 		}
 		l.progress.finish("服务器上的 Python 已准备")
@@ -176,11 +269,7 @@ if [ -f %s/pyproject.toml ]; then
   uv sync
 fi
 `, q, q, q, shellQuote(serverRepoURL), q, q, q, shellQuote(serverRepoURL), q, q, q)
-		output, err := l.run(ctx, script)
-		if output != "" {
-			l.progress.logf("%s", output)
-		}
-		if err != nil {
+		if err := l.streamRemote(ctx, "qsick", script, nil); err != nil {
 			return err
 		}
 		l.progress.finish("服务器上的 QSICK 已安装")
@@ -198,15 +287,36 @@ func (l *Launcher) FetchRuntime() string {
 			return errorsNew("服务器安装目录为空")
 		}
 		q := shellQuote(dir)
+		// The download itself is QSICK's server-side six-thread downloader.
+		// The manager only relays its progress lines over SSH.
 		script := fmt.Sprintf(`set -e
 cd %s
 export PATH="$HOME/.local/bin:$PATH"
-uv run python -c 'from pathlib import Path; from qsick.runtime_fetch import ensure_runtime; ensure_runtime(Path("headlessClient/Pipe"))'
+uv run python - <<'PY'
+import urllib.request
+from pathlib import Path
+from qsick import runtime_fetch
+
+print("QSICK_PROGRESS 正在准备 QQNT 下载", flush=True)
+try:
+    request = urllib.request.Request(runtime_fetch.LINUX_DEB_URL, method="HEAD")
+    with urllib.request.urlopen(request, timeout=20) as response:
+        value = response.headers.get("Content-Length") or "0"
+        print("QSICK_TOTAL " + str(value), flush=True)
+except Exception:
+    pass
+
+def report(message):
+    print("QSICK_PROGRESS " + str(message), flush=True)
+
+runtime_fetch.set_progress_sink(report)
+runtime_fetch.ensure_runtime(Path("headlessClient/Pipe"))
+PY
 `, q)
-		output, err := l.run(ctx, script)
-		if output != "" {
-			l.progress.logf("%s", output)
-		}
+		var total float64
+		err := l.streamRemote(ctx, "runtime", script, func(line string) (string, float64, bool) {
+			return linuxRuntimeProgress(line, &total)
+		})
 		if err != nil {
 			return err
 		}
@@ -230,11 +340,7 @@ cd %s
 export PATH="$HOME/.local/bin:$PATH"
 uv sync
 `, q)
-		output, err := l.run(ctx, script)
-		if output != "" {
-			l.progress.logf("%s", output)
-		}
-		if err != nil {
+		if err := l.streamRemote(ctx, "deps", script, nil); err != nil {
 			return err
 		}
 		l.progress.finish("服务器依赖已同步")
@@ -255,14 +361,18 @@ func (l *Launcher) RemoteDirs(dir string) (RemoteListing, error) {
 		return RemoteListing{}, err
 	}
 	target := strings.TrimSpace(dir)
-	if target == "" || target == "~" {
+	if target == "" || target == "~" || strings.HasPrefix(target, "~/") {
 		l.mu.Lock()
 		home := l.remote.Probe().Home
 		l.mu.Unlock()
 		if home == "" {
 			home = "/"
 		}
-		target = home
+		if target == "" || target == "~" {
+			target = home
+		} else {
+			target = pathpkg.Join(home, strings.TrimPrefix(target, "~/"))
+		}
 	}
 	q := shellQuote(target)
 	script := fmt.Sprintf(`cd %s 2>/dev/null || { echo "__QSICK_NO_DIR__"; exit 1; }

@@ -1620,3 +1620,7 @@ select {
   padding: 12px 14px; border-top: 1px solid var(--line);
 }
 .ssh-explorer-foot .server-error { flex: 1; }
+
+.settings-actions {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}

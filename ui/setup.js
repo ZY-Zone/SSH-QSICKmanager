@@ -239,7 +239,8 @@ function showFix(step) {
   el("btn-skip").hidden = key === "runtime" || key === "qsick" || key === "deps" || key === "python";
   el("btn-skip").textContent = key === "update" ? "跳过更新" : "跳过";
   // 已有安装包只对 QQ 客户端有意义；已有 QSICK 目录只对 QSICK 这一步有意义。
-  el("btn-file").hidden = key !== "runtime";
+  // SSH 版没有本地安装包；运行时统一在服务器上由 QSICK 多线程下载器完成。
+  el("btn-file").hidden = true;
   el("btn-dir-qsick").hidden = key !== "qsick";
   // 更新检查不需要选下载源（更新走仓库自己的 remote）；Python 由 uv 自动选择版本。
   el("fix-source").hidden = key === "update" || key === "python";

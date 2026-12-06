@@ -13,6 +13,7 @@ const state = {
 };
 let WEBUI_URL = "http://127.0.0.1:5754/";
 let consoleFrozen = false;
+const remoteExplorer = { kind: "parent", path: "", parent: "" };
 
 /* ----------------------------------------------------------- 导航 */
 
@@ -753,13 +754,90 @@ async function updateNow() {
   });
 }
 
-async function chooseDir() {
-  try {
-    const dir = await call("Launcher.ChooseDir");
-    if (dir) { log("安装目录：" + dir); state.missingShown = false; await refresh(); }
-  } catch (error) {
-    log("选择目录失败：" + describe(error));
+function remoteExplorerError(message) {
+  const node = el("ssh-explorer-error");
+  if (node) node.textContent = message || "";
+}
+
+function renderRemoteExplorer(listing) {
+  remoteExplorer.path = listing.path || "";
+  remoteExplorer.parent = listing.parent || "";
+  if (el("ssh-explorer-path")) el("ssh-explorer-path").value = remoteExplorer.path;
+  const list = el("ssh-explorer-list");
+  if (!list) return;
+  list.textContent = "";
+  const dirs = listing.dirs || [];
+  if (!dirs.length) {
+    const empty = document.createElement("div");
+    empty.className = "ssh-explorer-empty";
+    empty.textContent = "这个目录下没有子目录";
+    list.appendChild(empty);
+    return;
   }
+  dirs.forEach(function (item) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "ssh-dir-row";
+    row.innerHTML = '<span class="ico">▸</span><span class="name"></span>';
+    row.querySelector(".name").textContent = item.name;
+    row.onclick = function () { loadRemoteExplorer(item.path); };
+    list.appendChild(row);
+  });
+}
+
+async function loadRemoteExplorer(path) {
+  remoteExplorerError("读取目录中…");
+  try {
+    const listing = await call("Launcher.RemoteDirs", path || "");
+    remoteExplorerError("");
+    renderRemoteExplorer(listing || {});
+  } catch (error) {
+    remoteExplorerError(describe(error));
+  }
+}
+
+function openRemoteExplorer(kind) {
+  remoteExplorer.kind = kind;
+  if (el("ssh-explorer-title")) {
+    el("ssh-explorer-title").textContent = kind === "qsick"
+      ? "选择已有 QSICK 目录"
+      : "选择部署上级目录";
+  }
+  if (el("ssh-explorer")) el("ssh-explorer").hidden = false;
+  if (el("ssh-explorer-select")) {
+    el("ssh-explorer-select").textContent = kind === "qsick" ? "使用此目录" : "选择此上级目录";
+  }
+  loadRemoteExplorer("");
+}
+
+function closeRemoteExplorer() {
+  if (el("ssh-explorer")) el("ssh-explorer").hidden = true;
+  remoteExplorerError("");
+}
+
+async function confirmRemoteExplorer() {
+  const button = el("ssh-explorer-select");
+  if (button) button.disabled = true;
+  try {
+    if (remoteExplorer.kind === "qsick") {
+      await call("Launcher.UseExistingQSICKDir", remoteExplorer.path);
+      log("使用已有 QSICK 目录：" + remoteExplorer.path);
+    } else {
+      await call("Launcher.SetParentDir", remoteExplorer.path);
+      log("部署上级目录：" + remoteExplorer.path);
+    }
+    closeRemoteExplorer();
+    state.missingShown = false;
+    await refresh();
+  } catch (error) {
+    remoteExplorerError(describe(error));
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function chooseDir() {
+  openRemoteExplorer("parent");
 }
 
 // settingsFromForm 读的是控件当前值，并且把每一项都带上。
@@ -866,6 +944,25 @@ el("btn-site").onclick = () => call("Launcher.OpenSite").catch((error) => log("�
 el("btn-repo").onclick = () => call("Launcher.OpenRepository").catch((error) => log("打开仓库失败：" + describe(error)));
 el("btn-console-clear").onclick = () => { el("console").textContent = ""; };
 el("btn-choose-dir").onclick = chooseDir;
+// SSH 版本没有本地下载历史，也没有“在 Windows 资源管理器打开远程目录”这种动作。
+// 这些纯本地入口先隐藏，避免点下去没有任何反馈。
+for (const id of ["nav-downloads", "btn-open-downloads", "btn-choose-download-dir", "btn-open-dir", "btn-open-config", "btn-open-logs", "btn-check-update", "btn-manager-update"]) {
+  if (el(id)) el(id).hidden = true;
+}
+if (el("btn-choose-existing-dir")) el("btn-choose-existing-dir").onclick = () => openRemoteExplorer("qsick");
+if (el("ssh-explorer-close")) el("ssh-explorer-close").onclick = closeRemoteExplorer;
+if (el("ssh-explorer-cancel")) el("ssh-explorer-cancel").onclick = closeRemoteExplorer;
+if (el("ssh-explorer-select")) el("ssh-explorer-select").onclick = confirmRemoteExplorer;
+if (el("ssh-explorer-up")) el("ssh-explorer-up").onclick = () => {
+  if (remoteExplorer.parent && remoteExplorer.parent !== remoteExplorer.path) loadRemoteExplorer(remoteExplorer.parent);
+};
+if (el("ssh-explorer-go")) el("ssh-explorer-go").onclick = () => loadRemoteExplorer(el("ssh-explorer-path") ? el("ssh-explorer-path").value.trim() : "");
+if (el("ssh-explorer-path")) el("ssh-explorer-path").onkeydown = function (event) {
+  if (event.key === "Enter") loadRemoteExplorer(this.value.trim());
+};
+if (el("ssh-explorer")) el("ssh-explorer").onclick = (event) => {
+  if (event.target === el("ssh-explorer")) closeRemoteExplorer();
+};
 el("start-with-windows").onchange = queueSettingsSave;
 el("auto-start-qsick").onchange = queueSettingsSave;
 
