@@ -546,11 +546,11 @@ printf 'VERSION='; sed -n 's/^__version__ = "\(.*\)"/\1/p' %s/src/qsick/__init__
 printf 'COMMIT='; git -C %s rev-parse --short HEAD 2>/dev/null || true; printf '\n'
 printf 'RUNOK='; test -f %s/headlessClient/LinuxQQ/qq && test -f %s/headlessClient/LinuxQQ/resources/app/wrapper.node && echo 1 || echo 0
 printf 'RUNVER='; test -f %s/headlessClient/LinuxQQ/linux-client.json && sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' %s/headlessClient/LinuxQQ/linux-client.json | head -n1 || true; printf '\n'
-printf 'VENVOK='; test -x %s/.venv/bin/python && echo 1 || echo 0
+printf 'VENVOK='; if [ -x %s/.venv/bin/python ] && (cd %s && uv sync --check >/dev/null 2>&1); then echo 1; else echo 0; fi
 printf 'DISK='; du -sb %s 2>/dev/null | cut -f1 || echo 0
 printf 'DF='; df -Pk %s 2>/dev/null | awk 'NR==2 {print $2" "$4}' || true; printf '\n'
 printf 'IP='; hostname -I 2>/dev/null | awk '{print $1}' || true; printf '\n'
-`, q, q, q, q, q, q, q, q, q, q, q)
+`, q, q, q, q, q, q, q, q, q, q, q, q)
 	output, err := l.run(ctx, script)
 	if err != nil {
 		return remoteInfo{}, err
