@@ -813,6 +813,14 @@ func (l *Launcher) Info() Info {
 		info.Net.Ready = true
 		info.Net.IP = remoteInfo.IP
 		info.Net.ISP = state.PackageMgr
+		update := l.updateCheckStep(ctx, remoteInfo)
+		info.Update.Checked = update.State != "pending"
+		info.Update.Current = remoteInfo.Commit
+		info.Update.HasUpdate = update.Fix == "update"
+		info.Update.Latest = update.Detail
+		if update.Fix == "update" {
+			info.Update.Latest = strings.TrimSpace(strings.TrimPrefix(update.Detail, "有新版本"))
+		}
 	}
 	return info
 }

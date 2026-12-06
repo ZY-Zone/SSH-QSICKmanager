@@ -253,6 +253,13 @@ func (l *Launcher) InstallQSICK() string {
 		if dir == "" {
 			return errorsNew("服务器安装目录为空，请重新连接服务器")
 		}
+		// Updating source or sync dependencies while QSICK is running can leave
+		// the remote process on old files. An update/install is explicit, so
+		// stop the manager-owned screen session first.
+		if err := l.stopRemote(false); err != nil {
+			l.progress.logf("停止旧 QSICK 失败，继续更新：%v", err)
+		}
+		l.invalidateRunStatus()
 		q := shellQuote(dir)
 		uvEnv := uvIndexEnv(l.uvIndexURL())
 		script := fmt.Sprintf(`set -e

@@ -918,7 +918,7 @@ el("btn-console-clear").onclick = () => { el("console").textContent = ""; };
 el("btn-choose-dir").onclick = chooseDir;
 // SSH 版本没有本地下载历史，也没有“在 Windows 资源管理器打开远程目录”这种动作。
 // 这些纯本地入口先隐藏，避免点下去没有任何反馈。
-for (const id of ["nav-downloads", "btn-open-downloads", "btn-choose-download-dir", "btn-open-dir", "btn-open-config", "btn-open-logs", "btn-check-update", "btn-manager-update"]) {
+for (const id of ["nav-downloads", "btn-open-downloads", "btn-choose-download-dir", "btn-open-dir", "btn-open-config", "btn-open-logs"]) {
   if (el(id)) el(id).hidden = true;
 }
 if (el("btn-choose-existing-dir")) el("btn-choose-existing-dir").onclick = () => openRemoteExplorer("qsick");
