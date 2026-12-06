@@ -1561,3 +1561,62 @@ select {
   accent-color: var(--blue);
   box-shadow: none;
 }
+
+
+/* ------------------------------------------------------- SSH 目录浏览器 */
+.ssh-explorer {
+  position: fixed; inset: 0; z-index: 120;
+  display: grid; place-items: center; padding: 24px;
+  background: rgba(15, 23, 42, .38);
+  backdrop-filter: blur(5px);
+}
+.ssh-explorer-card {
+  width: min(700px, 100%);
+  height: min(620px, 84vh);
+  display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 30px 90px rgba(15, 23, 42, .3);
+}
+.ssh-explorer-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ssh-explorer-path {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid var(--line);
+}
+.ssh-explorer-path input {
+  flex: 1; min-width: 0; min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-strong); color: var(--ink);
+  font: 12.5px/1.4 "Cascadia Code", "Consolas", monospace;
+  outline: none;
+}
+.ssh-explorer-path input:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 15%, transparent);
+}
+.ssh-explorer-list {
+  flex: 1; min-height: 0; overflow: auto;
+  padding: 8px;
+}
+.ssh-dir-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 11px; margin: 1px 0;
+  border: 1px solid transparent; border-radius: 9px;
+  background: transparent; color: var(--ink);
+  font: 13px/1.4 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: left; cursor: pointer;
+}
+.ssh-dir-row:hover { background: color-mix(in srgb, var(--blue) 9%, transparent); border-color: var(--line); }
+.ssh-dir-row .ico { color: var(--blue); font-size: 16px; width: 20px; text-align: center; }
+.ssh-dir-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ssh-explorer-empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 12.5px; }
+.ssh-explorer-foot {
+  display: flex; align-items: center; gap: 9px;
+  padding: 12px 14px; border-top: 1px solid var(--line);
+}
+.ssh-explorer-foot .server-error { flex: 1; }

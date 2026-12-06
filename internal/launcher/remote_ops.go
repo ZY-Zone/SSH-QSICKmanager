@@ -2,9 +2,12 @@ package launcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	pathpkg "path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -241,6 +244,117 @@ uv sync
 }
 
 func errorsNew(text string) error { return fmt.Errorf("%s", text) }
+
+// RemoteDirs is the directory browser used by the setup wizard. It runs
+// `find` on the SSH server, so it works for any Linux distribution and does not
+// depend on a native file picker on the Windows machine.
+func (l *Launcher) RemoteDirs(dir string) (RemoteListing, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	if err := l.ensureConnected(ctx); err != nil {
+		return RemoteListing{}, err
+	}
+	target := strings.TrimSpace(dir)
+	if target == "" || target == "~" {
+		l.mu.Lock()
+		home := l.remote.Probe().Home
+		l.mu.Unlock()
+		if home == "" {
+			home = "/"
+		}
+		target = home
+	}
+	q := shellQuote(target)
+	script := fmt.Sprintf(`cd %s 2>/dev/null || { echo "__QSICK_NO_DIR__"; exit 1; }
+pwd
+find . -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sed 's#^./##' | sort
+`, q)
+	output, err := l.run(ctx, script)
+	if err != nil {
+		return RemoteListing{}, err
+	}
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) == "__QSICK_NO_DIR__" {
+		return RemoteListing{}, fmt.Errorf("目录不存在或无法访问：%s", target)
+	}
+	resolved := strings.TrimSpace(lines[0])
+	if resolved == "" {
+		return RemoteListing{}, fmt.Errorf("无法读取目录：%s", target)
+	}
+	listing := RemoteListing{Path: resolved, Parent: pathpkg.Dir(resolved)}
+	seen := map[string]bool{}
+	for _, line := range lines[1:] {
+		name := strings.TrimSpace(line)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		listing.Dirs = append(listing.Dirs, RemoteDir{Name: name, Path: pathpkg.Join(resolved, name)})
+	}
+	sort.Slice(listing.Dirs, func(i, j int) bool { return listing.Dirs[i].Name < listing.Dirs[j].Name })
+	return listing, nil
+}
+
+// SetParentDir is the "选择上级目录" action: QSICK itself goes into a fixed
+// child named QSICK under the selected directory.
+func (l *Launcher) SetParentDir(parent string) error {
+	parent = strings.TrimSpace(parent)
+	if parent == "" {
+		return errors.New("请选择部署目录")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := l.run(ctx, fmt.Sprintf("test -d %s && echo ok || echo missing", shellQuote(parent)))
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(out) != "ok" {
+		return fmt.Errorf("服务器目录不存在：%s", parent)
+	}
+	return l.setRemoteInstallDir(pathpkg.Join(parent, remoteInstallName))
+}
+
+// UseExistingQSICKDir points the manager at an already deployed QSICK source
+// tree. It only accepts a directory containing pyproject.toml and src/qsick.
+func (l *Launcher) UseExistingQSICKDir(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return errors.New("请选择已有 QSICK 目录")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	script := fmt.Sprintf("test -f %s/pyproject.toml && test -d %s/src/qsick && echo ok || echo missing",
+		shellQuote(dir), shellQuote(dir))
+	out, err := l.run(ctx, script)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(out) != "ok" {
+		return fmt.Errorf("该目录不是 QSICK 源码目录（缺少 pyproject.toml 或 src/qsick）：%s", dir)
+	}
+	return l.setRemoteInstallDir(dir)
+}
+
+func (l *Launcher) setRemoteInstallDir(dir string) error {
+	l.mu.Lock()
+	l.settings.InstallDir = dir
+	settings := l.settings
+	l.mu.Unlock()
+	if err := saveSettings(settings); err != nil {
+		return err
+	}
+	l.checkMu.Lock()
+	l.checkAt = time.Time{}
+	l.checkSteps = nil
+	l.checkMu.Unlock()
+	l.ensureMu.Lock()
+	l.configEnsured = false
+	l.ensureMu.Unlock()
+	l.configMu.Lock()
+	l.configAt = time.Time{}
+	l.configMu.Unlock()
+	return nil
+}
 
 func (l *Launcher) WebUIURL() string {
 	l.mu.Lock()

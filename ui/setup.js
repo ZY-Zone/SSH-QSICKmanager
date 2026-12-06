@@ -30,6 +30,7 @@ const STEP_MIN_MS = 300;
 // 原来的环境检查流程。serverReady 防止 400ms 轮询在连接前访问远程。
 let serverReady = false;
 let serverTimer = null;
+const explorer = { kind: "parent", path: "", parent: "" };
 
 function escapeHtml(value) {
   return String(value == null ? "" : value)
@@ -314,14 +315,7 @@ async function fix() {
 
 // chooseExistingQSICK 直接指定一份已有的 QSICK 源码目录。
 async function chooseExistingQSICK() {
-  try {
-    const dir = await call("Launcher.ChooseExistingQSICK");
-    if (!dir) return;
-    log("使用已有 QSICK 目录：" + dir);
-    await refresh();
-  } catch (error) {
-    showModal("无法使用该目录", describe(error), [{ label: "知道了", kind: "primary" }]);
-  }
+  openExplorer("qsick", "");
 }
 
 // useExistingInstaller 选一个本地 QQNT 安装包：先校验 sha256，通过后直接解压。
@@ -442,7 +436,6 @@ function enterWizard() {
   serverReady = true;
   if (el("server-gate")) el("server-gate").hidden = true;
   if (el("wizard-content")) el("wizard-content").hidden = false;
-  if (el("btn-dir")) el("btn-dir").hidden = true;
   refresh();
   if (!serverTimer) serverTimer = setInterval(refresh, 400);
 }
@@ -498,19 +491,90 @@ function chooseServerKey() {
   });
 }
 
-async function chooseDir() {
-  try {
-    const dir = await call("Launcher.ChooseDir");
-    state.pickingDir = false;
-    if (dir) {
-      log("安装目录：" + dir);
-      state.warned = false;
-      await refresh();
-    }
-  } catch (error) {
-    state.pickingDir = false;
-    log("选择目录失败：" + describe(error));
+function explorerError(message) {
+  const node = el("ssh-explorer-error");
+  if (node) node.textContent = message || "";
+}
+
+function renderExplorer(listing) {
+  explorer.path = listing.path || "";
+  explorer.parent = listing.parent || "";
+  if (el("ssh-explorer-path")) el("ssh-explorer-path").value = explorer.path;
+  const list = el("ssh-explorer-list");
+  if (!list) return;
+  list.textContent = "";
+  const dirs = listing.dirs || [];
+  if (!dirs.length) {
+    const empty = document.createElement("div");
+    empty.className = "ssh-explorer-empty";
+    empty.textContent = "这个目录下没有子目录";
+    list.appendChild(empty);
+    return;
   }
+  dirs.forEach(function (item) {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "ssh-dir-row";
+    row.dataset.path = item.path;
+    row.innerHTML = '<span class="ico">▸</span><span class="name"></span>';
+    row.querySelector(".name").textContent = item.name;
+    row.onclick = function () { explorerLoad(item.path); };
+    list.appendChild(row);
+  });
+}
+
+async function explorerLoad(path) {
+  explorerError("读取目录中…");
+  try {
+    const listing = await call("Launcher.RemoteDirs", path || "");
+    explorerError("");
+    renderExplorer(listing || {});
+  } catch (error) {
+    explorerError(describe(error));
+  }
+}
+
+function openExplorer(kind, start) {
+  explorer.kind = kind;
+  if (el("ssh-explorer-title")) {
+    el("ssh-explorer-title").textContent = kind === "qsick"
+      ? "选择已有 QSICK 目录"
+      : "选择部署上级目录";
+  }
+  if (el("ssh-explorer")) el("ssh-explorer").hidden = false;
+  const select = el("ssh-explorer-select");
+  if (select) select.textContent = kind === "qsick" ? "使用此目录" : "选择此上级目录";
+  explorerLoad(start || "");
+}
+
+function closeExplorer() {
+  if (el("ssh-explorer")) el("ssh-explorer").hidden = true;
+  explorerError("");
+}
+
+async function confirmExplorer() {
+  const button = el("ssh-explorer-select");
+  if (button) button.disabled = true;
+  try {
+    if (explorer.kind === "qsick") {
+      await call("Launcher.UseExistingQSICKDir", explorer.path);
+      log("使用已有 QSICK 目录：" + explorer.path);
+    } else {
+      await call("Launcher.SetParentDir", explorer.path);
+      log("部署上级目录：" + explorer.path);
+    }
+    closeExplorer();
+    state.warned = false;
+    await refresh();
+  } catch (error) {
+    explorerError(describe(error));
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function chooseDir() {
+  openExplorer("parent", "");
 }
 
 async function skipCurrentStep() {
@@ -531,6 +595,21 @@ el("win-min").onclick = () => win.minimize();
 el("win-close").onclick = () => win.close();
 el("btn-done").onclick = () => call("UI.Finish");
 el("btn-dir").onclick = chooseDir;
+if (el("ssh-explorer-close")) el("ssh-explorer-close").onclick = closeExplorer;
+if (el("ssh-explorer-cancel")) el("ssh-explorer-cancel").onclick = closeExplorer;
+if (el("ssh-explorer-select")) el("ssh-explorer-select").onclick = confirmExplorer;
+if (el("ssh-explorer-up")) el("ssh-explorer-up").onclick = function () {
+  if (explorer.parent && explorer.parent !== explorer.path) explorerLoad(explorer.parent);
+};
+if (el("ssh-explorer-go")) el("ssh-explorer-go").onclick = function () {
+  explorerLoad(el("ssh-explorer-path") ? el("ssh-explorer-path").value.trim() : "");
+};
+if (el("ssh-explorer-path")) el("ssh-explorer-path").onkeydown = function (event) {
+  if (event.key === "Enter") explorerLoad(this.value.trim());
+};
+if (el("ssh-explorer")) el("ssh-explorer").onclick = function (event) {
+  if (event.target === el("ssh-explorer")) closeExplorer();
+};
 el("btn-fix").onclick = fix;
 el("btn-file").onclick = useExistingInstaller;
 el("btn-dir-qsick").onclick = chooseExistingQSICK;

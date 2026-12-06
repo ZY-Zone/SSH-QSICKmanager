@@ -46,6 +46,17 @@ type Settings struct {
 }
 
 // ServerInput is sent by the setup gate.
+type RemoteDir struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type RemoteListing struct {
+	Path   string      `json:"path"`
+	Parent string      `json:"parent"`
+	Dirs   []RemoteDir `json:"dirs"`
+}
+
 type ServerInput struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
