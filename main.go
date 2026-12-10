@@ -171,6 +171,7 @@ func showSetupWindow() {
 	if app != nil {
 		launcher.AttachDownloads(app, setupWin.Page())
 	}
+	attachChineseContextMenu(setupWin.Page())
 	// 任务栏图标是逐窗口设置的：主窗口设了，向导窗口不设就只剩一个默认图标。
 	if icon := windowIcon(); len(icon) > 0 {
 		if err := setupWin.SetIcon(icon); err != nil {
@@ -298,6 +299,7 @@ func main() {
 		if app != nil {
 			launcher.AttachDownloads(app, mainWin.Page())
 		}
+		attachChineseContextMenu(mainWin.Page())
 
 		// 主窗口点 X = 收进托盘，不退出：启动器是常驻的管理入口，
 		// 关掉窗口就把 QSICK 的启动/停止入口也一起丢了不合理。
