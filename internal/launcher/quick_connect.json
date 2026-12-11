@@ -1,0 +1,33 @@
+{
+  "options": [
+    {
+      "id": "maimai",
+      "label": "麦麦",
+      "description": "WS 服务器 · OneBot v11 · localhost:5154 · 上报自身消息",
+      "profile": {
+        "name": "麦麦",
+        "kind": "ws_server",
+        "protocol": "onebotv11",
+        "host": "127.0.0.1",
+        "port": 5154,
+        "path": "/",
+        "token": "",
+        "report_self_message": true
+      }
+    },
+    {
+      "id": "yunzai",
+      "label": "云崽",
+      "description": "WS 客户端 · OneBot v11 · ws://localhost:2536/OneBotv11",
+      "profile": {
+        "name": "云崽",
+        "kind": "ws_client",
+        "protocol": "onebotv11",
+        "url": "ws://localhost:2536/OneBotv11",
+        "token": "",
+        "report_self_message": false,
+        "reconnect_interval_ms": 5000
+      }
+    }
+  ]
+}

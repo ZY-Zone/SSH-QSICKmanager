@@ -407,36 +407,6 @@ function renderInfo(info) {
   el("info-python").title = info.python.path || "";
   el("info-uv").title = info.uv.path || "";
 
-  // QQ 客户端卡
-  el("info-qq-version").textContent = info.runtime.ready
-    ? "QQNT " + (info.runtime.version || "已就绪")
-    : "未下载";
-  el("info-qq-files").textContent = info.runtime.ready && info.runtime.measured
-    ? info.runtime.files.toLocaleString()
-    : "—";
-  el("info-qq-size").textContent = info.runtime.ready && info.runtime.measured
-    ? formatBytes(info.runtime.bytes)
-    : (info.runtime.ready ? "统计中…" : "—");
-  el("info-qq-path").textContent = info.runtime.ready
-    ? "runtime\\" + (info.runtime.version || "")
-    : "";
-
-  // 系统信息
-  const sys = info.system || {};
-  el("info-os").textContent = sys.ready ? (sys.os || "Windows") : "获取中…";
-  el("info-os").title = sys.os || "";
-  el("info-os-version").textContent = sys.ready ? (sys.version || "—") : "…";
-  el("info-os-build").textContent = sys.ready ? (sys.build || "—") : "…";
-  el("info-arch").textContent = sys.ready ? (sys.arch || "—") : "…";
-  el("info-webview2").textContent = sys.ready ? (sys.webview2 || "未安装") : "…";
-
-  // 磁盘占用
-  const disk = info.disk || {};
-  el("info-disk").textContent = disk.measured ? formatBytes(disk.bytes) : (info.install_dir ? "统计中…" : "—");
-  el("info-disk-files").textContent = disk.measured ? disk.files.toLocaleString() : "—";
-  el("info-disk-free").textContent = disk.total ? formatBytes(disk.free) + " / " + formatBytes(disk.total) : "—";
-  el("info-disk-total").textContent = disk.drive || "—";
-
   // 天气 / 位置 / 网络
   const net = info.net || {};
   if (!net.ready) {
@@ -869,6 +839,116 @@ function queueSettingsSave() {
     });
 }
 
+/* ----------------------------------------------------------- 快速接入配置 */
+
+let quickConfigPending = "";
+
+function setQuickConfigStatus(text, bad) {
+  const node = el("quick-config-status");
+  if (!node) return;
+  node.textContent = text;
+  node.style.color = bad ? "var(--danger, #e5484d)" : "";
+}
+
+async function loadQuickConfigOptions() {
+  const select = el("quick-config-option");
+  if (!select) return;
+  try {
+    const options = await call("Launcher.QuickConfigOptions");
+    select.innerHTML = "";
+    for (const option of options || []) {
+      const item = document.createElement("option");
+      item.value = option.id;
+      item.textContent = option.label || option.id;
+      item.dataset.description = option.description || "";
+      select.appendChild(item);
+    }
+    if (!select.options.length) {
+      setQuickConfigStatus("没有可用的快速接入选项", true);
+      el("btn-quick-config").disabled = true;
+      return;
+    }
+    select.selectedIndex = 0;
+    if (typeof refreshSelect === "function") refreshSelect(select);
+    setQuickConfigStatus(select.selectedOptions[0].dataset.description || "");
+  } catch (error) {
+    setQuickConfigStatus("读取快速接入选项失败：" + describe(error), true);
+    el("btn-quick-config").disabled = true;
+  }
+}
+
+function quickAccountLabel(account) {
+  const name = (account.nickname || "").trim() || account.uin;
+  return name + "（" + account.uin + "）";
+}
+
+async function applyQuickConfig(option, account) {
+  setQuickConfigStatus("正在写入 " + quickAccountLabel(account) + "…");
+  try {
+    const result = await call("Launcher.QuickConfigApply", option, account.uin);
+    const action = result.added ? "已新增" : "已更新";
+    setQuickConfigStatus(action + "：" + result.option + " → " + quickAccountLabel(account));
+    showModal({
+      title: "快速接入配置完成",
+      body: action + "「" + (result.option || option) + "」到 " + quickAccountLabel(account) + "。\n" + (result.path || ""),
+      actions: [{ label: "知道了", kind: "primary" }],
+    });
+    return true;
+  } catch (error) {
+    setQuickConfigStatus("写入失败：" + describe(error), true);
+    showModal({ title: "写入失败", body: describe(error), actions: [{ label: "知道了", kind: "primary" }] });
+    return false;
+  }
+}
+
+function openQuickAccountChooser(option, accounts) {
+  quickConfigPending = option;
+  const select = el("quick-account-select");
+  select.innerHTML = "";
+  for (const account of accounts) {
+    const item = document.createElement("option");
+    item.value = account.uin;
+    item.textContent = quickAccountLabel(account);
+    item.dataset.nickname = account.nickname || "";
+    select.appendChild(item);
+  }
+  if (typeof refreshSelect === "function") refreshSelect(select);
+  el("quick-account-modal").hidden = false;
+}
+
+async function runQuickConfig() {
+  const option = el("quick-config-option").value;
+  if (!option) {
+    setQuickConfigStatus("请选择接入方式", true);
+    return;
+  }
+  const button = el("btn-quick-config");
+  button.disabled = true;
+  setQuickConfigStatus("正在检查在线账号…");
+  try {
+    const accounts = await call("Launcher.QuickConfigAccounts");
+    if (!accounts || !accounts.length) {
+      setQuickConfigStatus("没有检测到在线账号", true);
+      showModal({
+        title: "没有在线账号",
+        body: "请先启动 QSICK 并登录一个 QQ 账号，再回来配置。",
+        actions: [{ label: "知道了", kind: "primary" }],
+      });
+      return;
+    }
+    if (accounts.length === 1) {
+      await applyQuickConfig(option, accounts[0]);
+      return;
+    }
+    openQuickAccountChooser(option, accounts);
+  } catch (error) {
+    setQuickConfigStatus("检查在线账号失败：" + describe(error), true);
+    showModal({ title: "检查在线账号失败", body: describe(error), actions: [{ label: "知道了", kind: "primary" }] });
+  } finally {
+    button.disabled = false;
+  }
+}
+
 /* ----------------------------------------------------------- 绑定 */
 
 el("logo").src = "icon.png";
@@ -996,6 +1076,28 @@ el("webui-frame").addEventListener("load", () => {
   syncFrameTheme();
 });
 el("modal").onclick = (event) => { if (event.target === el("modal")) el("modal").hidden = true; };
+
+el("btn-quick-config").onclick = runQuickConfig;
+el("quick-config-option").onchange = () => {
+  const selected = el("quick-config-option").selectedOptions[0];
+  setQuickConfigStatus(selected && selected.dataset.description || "");
+};
+el("quick-account-cancel").onclick = () => { el("quick-account-modal").hidden = true; };
+el("quick-account-modal").onclick = (event) => {
+  if (event.target === el("quick-account-modal")) el("quick-account-modal").hidden = true;
+};
+el("quick-account-confirm").onclick = async () => {
+  const select = el("quick-account-select");
+  const selected = select.selectedOptions[0];
+  const option = quickConfigPending;
+  el("quick-account-modal").hidden = true;
+  if (!select.value || !option || !selected) return;
+  await applyQuickConfig(option, {
+    uin: select.value,
+    nickname: selected.dataset.nickname || "",
+  });
+};
+loadQuickConfigOptions();
 
 enhanceSelects();
 document.addEventListener("visibilitychange", () => {

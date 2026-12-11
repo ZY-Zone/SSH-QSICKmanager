@@ -1020,6 +1020,30 @@ select {
   font-size: 14px;
 }
 
+.quick-config-lead {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.quick-config-card .field {
+  width: 100%;
+}
+
+.quick-config-card .select,
+.quick-config-card .select-trigger {
+  width: 100%;
+}
+
+.quick-config-card select {
+  width: 100%;
+}
+
+.quick-config-card .info-btn {
+  width: 100%;
+  margin-top: 12px;
+}
+
 .info-list {
   margin: 0;
   display: flex;
