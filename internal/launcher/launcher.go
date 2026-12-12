@@ -903,6 +903,10 @@ func (l *Launcher) OpenSite() error {
 	return mygo.Shell.OpenExternal("https://www.sickcc.online/QSICK/")
 }
 
+func (l *Launcher) OpenGroup() error {
+	return mygo.Shell.OpenExternal("https://qm.qq.com/q/IDnnkW9eSs")
+}
+
 func (l *Launcher) OpenRepository() error {
 	return mygo.Shell.OpenExternal("https://github.com/ZY-Zone/QSICK--QQ_NT-Bridge")
 }

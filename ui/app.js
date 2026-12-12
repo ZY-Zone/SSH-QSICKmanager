@@ -993,6 +993,7 @@ for (const [id, method] of [
 }
 
 el("btn-site").onclick = () => call("Launcher.OpenSite").catch((error) => log("打开站点失败：" + describe(error)));
+el("btn-join-group").onclick = () => call("Launcher.OpenGroup").catch((error) => log("打开群链接失败：" + describe(error)));
 el("btn-repo").onclick = () => call("Launcher.OpenRepository").catch((error) => log("打开仓库失败：" + describe(error)));
 el("btn-console-clear").onclick = () => { el("console").textContent = ""; };
 el("btn-choose-dir").onclick = chooseDir;
