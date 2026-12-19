@@ -22,30 +22,31 @@ const (
 )
 
 type remoteInfo struct {
-	Home       string
-	OSName     string
-	DistroID   string
-	DistroLike string
-	Arch       string
-	PackageMgr string
-	Python     string
-	PythonOK   bool
-	UV         string
-	UVOK       bool
-	Git        string
-	GitOK      bool
-	Screen     string
-	ScreenOK   bool
-	Installed  bool
-	Version    string
-	Commit     string
-	RuntimeOK  bool
-	RuntimeVer string
-	VenvOK     bool
-	DiskBytes  int64
-	DiskFree   int64
-	DiskTotal  int64
-	IP         string
+	Home          string
+	OSName        string
+	DistroID      string
+	DistroLike    string
+	Arch          string
+	PackageMgr    string
+	Python        string
+	PythonOK      bool
+	UV            string
+	UVOK          bool
+	Git           string
+	GitOK         bool
+	Screen        string
+	ScreenOK      bool
+	Installed     bool
+	Version       string
+	Commit        string
+	RuntimeOK     bool
+	RuntimeLibsOK bool
+	RuntimeVer    string
+	VenvOK        bool
+	DiskBytes     int64
+	DiskFree      int64
+	DiskTotal     int64
+	IP            string
 }
 
 type Launcher struct {
@@ -503,8 +504,11 @@ func (l *Launcher) Check() []Step {
 		steps = append(steps, Step{Key: "qsick", Label: "QSICK", State: "fail",
 			Detail: "服务器安装目录里没有 QSICK", Fix: "qsick"})
 	}
-	if info.RuntimeOK {
+	if info.RuntimeOK && info.RuntimeLibsOK {
 		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "ok", Detail: "已就绪"})
+	} else if info.RuntimeOK {
+		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "fail",
+			Detail: "LinuxQQ 缺少系统运行库（如 libgtk-3-0），启动会失败", Fix: "runtime"})
 	} else {
 		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "fail",
 			Detail: "未准备 LinuxQQ 客户端", Fix: "runtime"})
@@ -596,7 +600,7 @@ func (l *Launcher) readRemoteInfo(ctx context.Context) (remoteInfo, error) {
 	dir := l.settings.InstallDir
 	l.mu.Unlock()
 	q := shellQuote(dir)
-	script := fmt.Sprintf(`export PATH="$HOME/.local/bin:$PATH"
+	script := fmt.Sprintf(linuxQQDepsShell+`export PATH="$HOME/.local/bin:$PATH"
 printf 'HOME=%%s\n' "$HOME"
 printf 'OSNAME='; (. /etc/os-release 2>/dev/null && printf '%%s' "${PRETTY_NAME:-${NAME:-Linux}}") || printf 'Linux'; printf '\n'
 printf 'ID='; (. /etc/os-release 2>/dev/null && printf '%%s' "$ID") || true; printf '\n'
@@ -616,6 +620,7 @@ printf 'VERSION='; sed -n 's/^__version__ = "\(.*\)"/\1/p' %s/src/qsick/__init__
 printf 'COMMIT='; git -C %s rev-parse --short HEAD 2>/dev/null || true; printf '\n'
 printf 'RUNOK='; test -f %s/headlessClient/LinuxQQ/qq && test -f %s/headlessClient/LinuxQQ/resources/app/wrapper.node && echo 1 || echo 0
 printf 'RUNVER='; test -f %s/headlessClient/LinuxQQ/linux-client.json && sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' %s/headlessClient/LinuxQQ/linux-client.json | head -n1 || true; printf '\n'
+printf 'RUNLIBOK='; if qsick_linuxqq_libs_missing; then echo 0; else echo 1; fi; printf '\n'
 printf 'VENVOK='; if [ -x %s/.venv/bin/python ] && (cd %s && uv sync --check >/dev/null 2>&1); then echo 1; else echo 0; fi
 printf 'DISK='; du -sb %s 2>/dev/null | cut -f1 || echo 0
 printf 'DF='; df -Pk %s 2>/dev/null | awk 'NR==2 {print $2" "$4}' || true; printf '\n'
@@ -669,6 +674,8 @@ printf 'IP='; hostname -I 2>/dev/null | awk '{print $1}' || true; printf '\n'
 			info.Commit = value
 		case "RUNOK":
 			info.RuntimeOK = value == "1"
+		case "RUNLIBOK":
+			info.RuntimeLibsOK = value == "1"
 		case "RUNVER":
 			info.RuntimeVer = value
 		case "VENVOK":

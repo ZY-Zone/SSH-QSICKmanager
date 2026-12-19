@@ -262,7 +262,7 @@ func (l *Launcher) InstallQSICK() string {
 		l.invalidateRunStatus()
 		q := shellQuote(dir)
 		uvEnv := uvIndexEnv(l.uvIndexURL())
-		script := fmt.Sprintf(`set -e
+		script := fmt.Sprintf(linuxQQDepsShell+`set -e
 mkdir -p %s
 command -v git >/dev/null 2>&1 || {
   if command -v apt-get >/dev/null 2>&1; then
@@ -292,6 +292,9 @@ if ! command -v node >/dev/null 2>&1 || ! command -v Xvfb >/dev/null 2>&1; then
   elif command -v apk >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then apk add nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; else sudo -n apk add nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; fi
   fi
+fi
+if qsick_linuxqq_libs_missing; then
+  qsick_linuxqq_install_deps
 fi
 if [ -d %s/.git ]; then
   git -C %s remote set-url origin %s
@@ -329,7 +332,10 @@ func (l *Launcher) FetchRuntime() string {
 		uvEnv := uvIndexEnv(l.uvIndexURL())
 		// The download itself is QSICK's server-side six-thread downloader.
 		// The manager only relays its progress lines over SSH.
-		script := fmt.Sprintf(`set -e
+		script := fmt.Sprintf(linuxQQDepsShell+`set -e
+if qsick_linuxqq_libs_missing; then
+  qsick_linuxqq_install_deps
+fi
 cd %s
 export PATH="$HOME/.local/bin:$PATH"
 if [ ! -x .venv/bin/python ]; then
@@ -585,7 +591,7 @@ func (l *Launcher) Start() (string, error) {
 	// screen is deliberate: closing SSH-QSICKmanager must not terminate QSICK.
 	// The session stays on the server after the SSH client (and the manager)
 	// disappear, and the next manager can find it again.
-	script := fmt.Sprintf(`set -e
+	script := fmt.Sprintf(linuxQQDepsShell+`set -e
 cd %s
 mkdir -p logs
 if [ ! -x .venv/bin/python ]; then
@@ -596,6 +602,9 @@ if ! command -v screen >/dev/null 2>&1; then
   echo "screen is not installed; install it with the distribution package manager" >&2
   exit 1
 fi
+if qsick_linuxqq_libs_missing; then
+  qsick_linuxqq_install_deps
+fi
 if screen -ls 2>/dev/null | grep -q '[.]qsick-manager'; then
   echo already
   exit 0
@@ -605,7 +614,7 @@ chmod +x start.sh
 screen -L -dmS qsick-manager sh -lc 'export PATH="$HOME/.local/bin:$PATH" && export PYTHONPATH="$PWD/src" && exec uv run --no-sync qsick'
 echo started
 `, q)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	output, err := l.run(ctx, script)
 	if err != nil {

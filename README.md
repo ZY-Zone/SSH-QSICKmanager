@@ -13,7 +13,8 @@ SSH-QSICKmanager 是 QSICKmanager 的 SSH 版本：界面仍由 [mygo](https://g
   自检最后一步会在服务器上没有 `qsick.json` 时按 QSICK 默认 dataclass 生成一份，或者
   在已有配置里只把 `webui.host` 改为 `0.0.0.0`（其他字段保持不变）。
 - 远程环境：自动识别 Debian/Ubuntu、RHEL 系、Arch、SUSE、Alpine 等包管理器，安装 uv、
-  Node.js、Xvfb、ffmpeg、git、screen、dpkg/binutils 等依赖；QSICK 源码放在服务器的 `~/QSICK`。
+  Node.js、Xvfb、ffmpeg、git、screen、dpkg/binutils，以及 LinuxQQ 所需的 GTK/NSS/X11
+  系统运行库（如 `libgtk-3-0`）；QSICK 源码放在服务器的 `~/QSICK`。
 - 启动：在服务器上通过 GNU `screen` 会话 `qsick-manager` 执行 `start.sh`。关闭
   SSH-QSICKmanager 不会停止服务器上的 QSICK；只有显式的“停止 QSICK”按钮才会
   `screen -S qsick-manager -X quit`。
