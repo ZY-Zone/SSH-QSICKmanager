@@ -85,9 +85,10 @@ type Launcher struct {
 	runAt     time.Time
 	runStatus RunStatus
 
-	updateMu   sync.Mutex
-	updateAt   time.Time
-	updateStep Step
+	updateMu    sync.Mutex
+	updateAt    time.Time
+	updateStep  Step
+	updateForce bool
 
 	managerHashOnce sync.Once
 	managerHash     string
@@ -402,7 +403,11 @@ func (l *Launcher) updateCheckStep(ctx context.Context, info remoteInfo) Step {
 		skip := l.settings.SkipUpdateCheck
 		dir := l.settings.InstallDir
 		l.mu.Unlock()
-		if skip {
+		l.updateMu.Lock()
+		force := l.updateForce
+		l.updateForce = false
+		l.updateMu.Unlock()
+		if skip && !force {
 			step.Detail = "已在设置中跳过更新检查"
 		} else if dir != "" {
 			q := shellQuote(dir)
@@ -947,6 +952,7 @@ func (l *Launcher) SetStartupOptions(startWithWindows, autoStartQSICK bool) erro
 func (l *Launcher) CheckUpdate() string {
 	l.updateMu.Lock()
 	l.updateAt = time.Time{}
+	l.updateForce = true
 	l.updateMu.Unlock()
 	return "started"
 }
@@ -959,6 +965,7 @@ func (l *Launcher) SkipUpdate() string {
 	_ = saveSettings(settings)
 	l.updateMu.Lock()
 	l.updateAt = time.Time{}
+	l.updateForce = false
 	l.updateMu.Unlock()
 	return "skipped"
 }

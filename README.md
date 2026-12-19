@@ -17,7 +17,7 @@ SSH-QSICKmanager 是 QSICKmanager 的 SSH 版本：界面仍由 [mygo](https://g
 - 启动：在服务器上通过 GNU `screen` 会话 `qsick-manager` 执行 `start.sh`。关闭
   SSH-QSICKmanager 不会停止服务器上的 QSICK；只有显式的“停止 QSICK”按钮才会
   `screen -S qsick-manager -X quit`。
-- 构建产物：`build/SSH-QSICKmanager.exe`，仍是单个 GUI 子系统 exe。
+- 构建产物：`build/SSH-QSICKmanager-Linux.exe`，仍是单个 GUI 子系统 exe。
 
 ## 连接服务器
 
@@ -41,7 +41,7 @@ go build ./...
 ```
 
 `build.ps1` 会停掉正在运行的 SSH-QSICKmanager，构建到临时文件，再替换
-`build\SSH-QSICKmanager.exe`。
+`build\SSH-QSICKmanager-Linux.exe`。
 
 ## 注意
 

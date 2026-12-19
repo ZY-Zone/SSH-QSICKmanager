@@ -1,8 +1,8 @@
 # Build the QSICK launcher.
 #
-# Plain `go build -o build\SSH-QSICKmanager.exe` fails while the launcher is running:
+# Plain `go build -o build\SSH-QSICKmanager-Linux.exe` fails while the launcher is running:
 # Windows does not let us overwrite a running exe, and go leaves the old file as
-# "SSH-QSICKmanager.exe~" behind, reporting only "Access is denied". This script stops
+# "SSH-QSICKmanager-Linux.exe~" behind, reporting only "Access is denied". This script stops
 # the running launcher first, builds to a staging name, then swaps it in with retries.
 #
 # Keep this file ASCII-only: Windows PowerShell 5.1 reads a .ps1 without a BOM as
@@ -14,9 +14,9 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
 $buildDir = Join-Path $root "build"
-$target = Join-Path $buildDir "SSH-QSICKmanager.exe"
-$staging = Join-Path $buildDir "SSH-QSICKmanager.new.exe"
-$leftover = Join-Path $buildDir "SSH-QSICKmanager.exe~"
+$target = Join-Path $buildDir "SSH-QSICKmanager-Linux.exe"
+$staging = Join-Path $buildDir "SSH-QSICKmanager-Linux.new.exe"
+$leftover = Join-Path $buildDir "SSH-QSICKmanager-Linux.exe~"
 
 function Write-Step([string]$text) { Write-Host "==> $text" }
 
@@ -47,7 +47,7 @@ if ($running) {
 # 3) Remove leftovers from a previous failed build
 if (Test-Path $leftover) {
     Remove-Item $leftover -Force
-    Write-Step "removed leftover SSH-QSICKmanager.exe~"
+    Write-Step "removed leftover SSH-QSICKmanager-Linux.exe~"
 }
 if (Test-Path $staging) {
     Remove-Item $staging -Force

@@ -93,13 +93,8 @@
         </section>
 
         <section class="card glass info-card">
-          <h2>运行状态</h2>
-          <dl class="info-list">
-            <div><dt>状态</dt><dd id="info-run">—</dd></div>
-            <div><dt>进程</dt><dd id="info-run-pid">—</dd></div>
-            <div><dt>已运行</dt><dd id="info-run-uptime">—</dd></div>
-            <div><dt>WebUI</dt><dd id="info-run-url">—</dd></div>
-          </dl>
+          <h2>公告</h2>
+          <p id="info-announcement" class="announcement-text">正在加载公告…</p>
         </section>
 
         <section class="card glass info-card">
@@ -277,8 +272,8 @@
           <h2>更新</h2>
           <label class="switch-row" for="skip-update">
             <span>
-              <strong>跳过更新检查</strong>
-              <small>向导里不再检查新版本，主界面也不显示检查按钮</small>
+              <strong>向导跳过更新检查</strong>
+              <small>只跳过安装向导里的自动检查；主界面的“检查更新”按钮仍可使用</small>
             </span>
             <input type="checkbox" id="skip-update" class="switch" />
           </label>

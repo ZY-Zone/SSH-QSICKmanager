@@ -443,21 +443,18 @@ function renderInfo(info) {
   el("info-update-local").textContent = info.qsick.installed
     ? (info.qsick.commit || info.qsick.version || "未知")
     : "—";
-  const skipUpdate = Boolean(info.settings && info.settings.skip_update_check);
   const hasUpdate = Boolean(info.update && info.update.checked && info.update.has_update);
   el("btn-check-update").textContent = state.updateBusy
     ? "更新中…"
     : (hasUpdate ? "立即更新" : "检查更新");
-  el("btn-check-update").disabled = skipUpdate || state.updateBusy;
-  el("btn-check-update").title = skipUpdate ? "已在设置里关闭更新检查" : "";
-  el("info-update-latest").textContent = skipUpdate
-    ? "已按设置跳过"
-    : (info.update && info.update.checked
-      ? (info.update.has_update ? info.update.latest : "已是最新")
-      : "未检查");
-  el("info-update-checked").textContent = skipUpdate
-    ? "—"
-    : (state.updateCheckedAt ? new Date(state.updateCheckedAt).toLocaleTimeString() : "—");
+  el("btn-check-update").disabled = state.updateBusy;
+  el("btn-check-update").title = "";
+  el("info-update-latest").textContent = info.update && info.update.checked
+    ? (info.update.has_update ? info.update.latest : "已是最新")
+    : "未检查";
+  el("info-update-checked").textContent = state.updateCheckedAt
+    ? new Date(state.updateCheckedAt).toLocaleTimeString()
+    : "—";
 
   // Manager 自身更新卡：比较运行中的 exe 与最新 release 的 QSICK-Manager.exe。
   const manager = (info && info.manager) || {};
@@ -522,14 +519,6 @@ function renderRun(status) {
   }
   if (!status.running) el("webui-state").textContent = "QSICK 未运行";
 
-  // 概览的运行状态卡
-  el("info-run").textContent = status.external ? "外部实例" : status.ours ? "运行中" : "未运行";
-  el("info-run-pid").textContent = status.pid ? String(status.pid) : "—";
-  el("info-run-uptime").textContent = status.started_at
-    ? formatUptime(Math.floor(Date.now() / 1000) - status.started_at)
-    : "—";
-  el("info-run-url").textContent = status.running ? (status.url || "—") : "—";
-
   // 上次停在 WebUI 页、但启动时 QSICK 还没起来：等它起来后补一次加载。
   if (state.view === "webui" && status.running && !el("webui-frame").dataset.booted) {
     loadWebUI();
@@ -537,6 +526,17 @@ function renderRun(status) {
 }
 
 /* ----------------------------------------------------------- 弹窗 */
+
+async function loadAnnouncement() {
+  const target = el("info-announcement");
+  if (!target) return;
+  try {
+    const text = String(await call("Launcher.Announcement") || "").trim();
+    target.textContent = text || "暂无公告";
+  } catch (error) {
+    target.textContent = "公告加载失败，请稍后重试";
+  }
+}
 
 function showModal({ title, body, actions }) {
   el("modal-title").textContent = title;
@@ -1106,5 +1106,6 @@ document.addEventListener("visibilitychange", () => {
 });
 
 showView(recall("qsick.manager.view") || "home");
+loadAnnouncement();
 refresh();
 setInterval(refresh, 2500);

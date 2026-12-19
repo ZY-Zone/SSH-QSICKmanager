@@ -1091,6 +1091,13 @@ select {
   font-weight: 600;
 }
 
+.announcement-text {
+  margin: 0;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .link-actions {
   display: flex;
   flex-direction: column;
