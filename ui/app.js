@@ -184,7 +184,11 @@ function renderEnv(info) {
         ? (info.qsick.mode === "source" ? "源码 " : "发布包 ") + (info.qsick.version || "")
         : "未安装",
     },
-    { label: "QQ 客户端", ok: info.runtime.ready, text: info.runtime.ready ? "已就绪" : "未下载" },
+    {
+      label: "QQ 客户端",
+      ok: info.runtime.skipped || info.runtime.ready,
+      text: info.runtime.skipped ? "签名模式已跳过" : (info.runtime.ready ? "已就绪" : "未下载"),
+    },
   ];
   el("env-list").innerHTML = rows.map((row) => `
       <li>
@@ -221,6 +225,7 @@ function renderSettings(info) {
   applyTheme(info.settings.theme);
   if (settingsDirty) return;
   el("theme-mode").value = info.settings.theme || "system";
+  el("startup-mode").value = validStartupMode(info.settings.startup_mode) ? info.settings.startup_mode : "";
   el("skip-update").checked = Boolean(info.settings.skip_update_check);
   const downloadDir = info.download_dir || "";
   el("download-dir-value").textContent = downloadDir || "系统下载文件夹";
@@ -389,6 +394,9 @@ function renderInfo(info) {
   el("info-launcher").textContent = "v" + (info.version || "?");
   el("info-dir").textContent = info.install_dir || "未选择";
   el("info-dir").title = info.install_dir || "";
+  el("info-startup-mode").textContent = info.settings.startup_mode === "signature"
+    ? "签名模式"
+    : (info.settings.startup_mode === "normal" ? "常规模式" : "未选择");
   el("info-theme").textContent = { system: "跟随系统", light: "浅色", dark: "深色" }[info.settings.theme || "system"];
   const build = info.build || {};
   el("info-build").textContent = build.go
@@ -552,6 +560,82 @@ function showModal({ title, body, actions }) {
   el("modal").hidden = false;
 }
 
+/* ----------------------------------------------------------- 启动模式 */
+
+// 启动模式：常规模式使用 LinuxQQ 客户端；签名模式不依赖 LinuxQQ 客户端，启动时追加 --signature。
+// 配置里没有 startup_mode 键时（老配置/新安装），启动界面必须先让用户二选一并立即保存。
+function validStartupMode(mode) {
+  return mode === "normal" || mode === "signature";
+}
+
+let startupPromptOpen = false;
+
+function promptStartupMode(force = false) {
+  if (startupPromptOpen && !force) return;
+  startupPromptOpen = true;
+  showModal({
+    title: "选择启动模式",
+    body: "启动 QSICK 前需要先确定启动模式。常规模式使用 QQ 客户端；签名模式不依赖 QQ 客户端，启动时会向 QSICK 传递 --signature 参数。之后可在「设置」里随时更改。",
+    actions: [
+      { label: "常规模式", onClick: () => chooseStartupMode("normal") },
+      { label: "签名模式", kind: "primary", onClick: () => chooseStartupMode("signature") },
+    ],
+  });
+}
+
+async function chooseStartupMode(mode) {
+  try {
+    await call("Launcher.SetStartupMode", mode);
+    startupPromptOpen = false;
+    el("startup-mode").value = mode;
+    log("启动模式：" + (mode === "signature" ? "签名模式" : "常规模式"));
+    await refresh();
+  } catch (error) {
+    log("保存启动模式失败：" + describe(error));
+    showModal({
+      title: "保存启动模式失败",
+      body: describe(error),
+      actions: [{ label: "知道了", kind: "primary", onClick: () => promptStartupMode(true) }],
+    });
+  }
+}
+
+// syncStartupModeModal 只在配置里确实没有 startup_mode 键时提示；
+// startupPromptOpen 防止每次轮询都重新弹窗。
+function syncStartupModeModal(info) {
+  // 另一个窗口（向导/主界面）选好模式后，把这边可能残留的提示关掉。
+  if (validStartupMode(info.settings.startup_mode)) {
+    if (startupPromptOpen && el("modal-title").textContent === "选择启动模式") {
+      el("modal").hidden = true;
+    }
+    startupPromptOpen = false;
+    return;
+  }
+  if (startupPromptOpen || !info.startup_mode_missing) return;
+  if (document.visibilityState !== "visible") return;
+  promptStartupMode();
+}
+
+// ensureStartupMode 在真正启动/重启前确认模式已知；未知就弹窗并返回 false。
+async function ensureStartupMode() {
+  const known = (info) => validStartupMode(info && info.settings && info.settings.startup_mode);
+  let info = state.info;
+  if (!known(info)) {
+    // 刚开始加载时 state.info 可能还是空的：查一次新鲜状态，避免误弹提示。
+    try {
+      info = await call("Launcher.Info");
+      state.info = info;
+    } catch (error) { /* 查不到就按未知处理 */ }
+  }
+  const mode = info && info.settings && info.settings.startup_mode;
+  if (validStartupMode(mode)) return true;
+  promptStartupMode(true);
+  return false;
+}
+
+// 托盘「启动 QSICK」在模式未知时由 main.go 调这里强制弹窗。
+window.promptStartupMode = () => promptStartupMode(true);
+
 /* ----------------------------------------------------------- 刷新 */
 
 async function refresh() {
@@ -578,6 +662,7 @@ async function refresh() {
         if (follow) box.scrollTop = box.scrollHeight;
       }
     }
+    syncStartupModeModal(state.info);
     } catch (error) {
     log("读取状态失败：" + describe(error));
   }
@@ -586,6 +671,7 @@ async function refresh() {
 /* ----------------------------------------------------------- 操作 */
 
 async function start() {
+  if (!(await ensureStartupMode())) return;
   try {
     const url = await call("Launcher.Start");
     log("QSICK 已启动：" + url);
@@ -617,6 +703,7 @@ async function stop() {
 }
 
 async function restart() {
+  if (!(await ensureStartupMode())) return;
   try {
     await call("Launcher.Restart");
     log("已重启 QSICK");
@@ -798,6 +885,10 @@ function settingsFromForm() {
     start_with_windows: el("start-with-windows").checked,
     auto_start_qsick: el("auto-start-qsick").checked,
     download_dir: current.download_dir || "",
+    // 后端整体替换设置；未选择时传空串（后端会保持未知并省略，不会默认成 normal）。
+    startup_mode: validStartupMode(el("startup-mode").value)
+      ? el("startup-mode").value
+      : (current.startup_mode || ""),
   };
 }
 
@@ -1018,6 +1109,17 @@ if (el("ssh-explorer")) el("ssh-explorer").onclick = (event) => {
 };
 el("start-with-windows").onchange = queueSettingsSave;
 el("auto-start-qsick").onchange = queueSettingsSave;
+el("startup-mode").onchange = () => {
+  const mode = el("startup-mode").value;
+  if (!validStartupMode(mode)) {
+    // 模式不能清空：恢复到已保存的值，并要求重新选择。
+    const saved = (state.info && state.info.settings && state.info.settings.startup_mode) || "";
+    el("startup-mode").value = validStartupMode(saved) ? saved : "";
+    promptStartupMode(true);
+    return;
+  }
+  queueSettingsSave();
+};
 
 el("skip-update").onchange = queueSettingsSave;
 
@@ -1076,7 +1178,13 @@ el("webui-frame").addEventListener("load", () => {
   el("webui-state").textContent = "已加载 " + (WEBUI_URL || "");
   syncFrameTheme();
 });
-el("modal").onclick = (event) => { if (event.target === el("modal")) el("modal").hidden = true; };
+el("modal").onclick = (event) => {
+  if (event.target !== el("modal")) return;
+  // 启动模式必须二选一，点遮罩不能把提示关掉。
+  const title = el("modal-title").textContent;
+  if (title === "选择启动模式" || title === "保存启动模式失败") return;
+  el("modal").hidden = true;
+};
 
 el("btn-quick-config").onclick = runQuickConfig;
 el("quick-config-option").onchange = () => {

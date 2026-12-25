@@ -18,6 +18,14 @@ SSH-QSICKmanager 是 QSICKmanager 的 SSH 版本：界面仍由 [mygo](https://g
 - 启动：在服务器上通过 GNU `screen` 会话 `qsick-manager` 执行 `start.sh`。关闭
   SSH-QSICKmanager 不会停止服务器上的 QSICK；只有显式的“停止 QSICK”按钮才会
   `screen -S qsick-manager -X quit`。
+- 启动模式：设置 `startup_mode` 支持 `normal`（常规模式）与 `signature`（签名模式）。
+  旧配置没有该键时，主窗口创建前、自检流程 `Ready()`/`Check()` 之前会弹出独立的小窗口
+  要求选择二选一；选完立即保存，之后才按所选模式自检（签名模式跳过 QQ/pipe），轮询
+  不重复提示；模式未知时自动启动和托盘“启动 QSICK”都不会启动。
+  签名模式在 screen 里的启动命令末尾追加 `--signature`，并跳过 LinuxQQ 客户端检查、
+  运行时下载、LinuxQQ 所需的 GTK/NSS/X11 系统运行库安装和快速接入的 Pipe 会话扫描；
+  服务器上的其余步骤保持不变。
+  重启（以及每次启动）都会重新读取磁盘上的 `startup_mode`，沿用同一个模式。
 - 构建产物：`build/SSH-QSICKmanager-Linux.exe`，仍是单个 GUI 子系统 exe。
 
 ## 连接服务器

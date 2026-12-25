@@ -60,3 +60,22 @@ qsick_linuxqq_install_deps() {
   fi
 }
 `
+
+// linuxQQDepsPrelude returns the shell helper definitions to prepend to a
+// remote script. Signature mode does not touch LinuxQQ at all, so it gets no
+// helper definitions and no dependency-install call.
+func linuxQQDepsPrelude(startupMode string) string {
+	if startupMode == StartupModeSignature {
+		return ""
+	}
+	return linuxQQDepsShell
+}
+
+// linuxQQDepsInstallCall returns the snippet that installs missing LinuxQQ
+// GTK/NSS/X11 libraries. It is empty in signature mode.
+func linuxQQDepsInstallCall(startupMode string) string {
+	if startupMode == StartupModeSignature {
+		return ""
+	}
+	return "if qsick_linuxqq_libs_missing; then\n  qsick_linuxqq_install_deps\nfi\n"
+}

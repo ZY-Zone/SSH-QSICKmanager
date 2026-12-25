@@ -457,6 +457,9 @@ func (l *Launcher) Check() []Step {
 		return steps
 	}
 	l.checkMu.Unlock()
+	l.mu.Lock()
+	startupMode := l.settings.StartupMode
+	l.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -504,15 +507,7 @@ func (l *Launcher) Check() []Step {
 		steps = append(steps, Step{Key: "qsick", Label: "QSICK", State: "fail",
 			Detail: "服务器安装目录里没有 QSICK", Fix: "qsick"})
 	}
-	if info.RuntimeOK && info.RuntimeLibsOK {
-		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "ok", Detail: "已就绪"})
-	} else if info.RuntimeOK {
-		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "fail",
-			Detail: "LinuxQQ 缺少系统运行库（如 libgtk-3-0），启动会失败", Fix: "runtime"})
-	} else {
-		steps = append(steps, Step{Key: "runtime", Label: "QQ 客户端", State: "fail",
-			Detail: "未准备 LinuxQQ 客户端", Fix: "runtime"})
-	}
+	steps = append(steps, runtimeStep(info, startupMode))
 	steps = append(steps, l.updateCheckStep(ctx, info))
 	if info.VenvOK {
 		steps = append(steps, Step{Key: "deps", Label: "依赖库", State: "ok", Detail: "uv 虚拟环境已就绪"})
@@ -540,6 +535,32 @@ func (l *Launcher) Check() []Step {
 		l.ensureMu.Unlock()
 	}
 	return steps
+}
+
+// runtimeStep builds the QQ client step. In signature mode the step stays
+// visible (the wizard expects it in its fixed order) but is satisfied/skipped,
+// so neither the wizard nor Ready blocks on headlessClient/LinuxQQ.
+func runtimeStep(info remoteInfo, startupMode string) Step {
+	step := Step{Key: "runtime", Label: "QQ 客户端"}
+	if startupMode == StartupModeSignature {
+		step.State = "ok"
+		step.Detail = "签名模式已跳过（不需要 LinuxQQ 客户端）"
+		return step
+	}
+	switch {
+	case info.RuntimeOK && info.RuntimeLibsOK:
+		step.State = "ok"
+		step.Detail = "已就绪"
+	case info.RuntimeOK:
+		step.State = "fail"
+		step.Detail = "LinuxQQ 缺少系统运行库（如 libgtk-3-0），启动会失败"
+		step.Fix = "runtime"
+	default:
+		step.State = "fail"
+		step.Detail = "未准备 LinuxQQ 客户端"
+		step.Fix = "runtime"
+	}
+	return step
 }
 
 func (l *Launcher) ensureRemoteWebUIConfig(ctx context.Context) error {
@@ -772,9 +793,11 @@ func (l *Launcher) Info() Info {
 	installDir := settings.InstallDir
 	l.mu.Unlock()
 	info := Info{Version: l.version, InstallDir: installDir, Settings: settings}
+	info.StartupModeMissing = !settings.startupModePresent
 	// Never send the encrypted password back to the page. SaveSettings preserves
 	// the server block server-side; the UI only needs to know whether it exists.
 	info.Settings.Server.Password = ""
+	info.Runtime.Skipped = settings.StartupMode == StartupModeSignature
 	info.DownloadDir = l.DownloadDir()
 	info.Build.Go = "go"
 	state := l.ServerState()
@@ -866,8 +889,21 @@ func (l *Launcher) ChooseExistingQSICK() (string, error) { return "", nil }
 
 func (l *Launcher) SaveSettings(settings Settings) error {
 	l.mu.Lock()
+	previousMode := l.settings.StartupMode
 	settings.InstallDir = l.settings.InstallDir
 	settings.Server = l.settings.Server
+	// startup_mode is maintained by the mode chooser / settings select. If the
+	// form omits it (or sends an unknown value), keep the existing valid mode;
+	// never default it to normal before the user has chosen.
+	if validStartupMode(settings.StartupMode) {
+		settings.startupModePresent = true
+	} else if validStartupMode(l.settings.StartupMode) {
+		settings.StartupMode = l.settings.StartupMode
+		settings.startupModePresent = true
+	} else {
+		settings.StartupMode = ""
+		settings.startupModePresent = l.settings.startupModePresent
+	}
 	switch settings.UVMirror {
 	case MirrorTsinghua, MirrorAliyun, MirrorUSTC, MirrorNone:
 	default:
@@ -880,7 +916,18 @@ func (l *Launcher) SaveSettings(settings Settings) error {
 	}
 	l.settings = settings
 	l.mu.Unlock()
-	return saveSettings(settings)
+	if err := saveSettings(settings); err != nil {
+		return err
+	}
+	if settings.StartupMode != previousMode {
+		// The setup wizard caches Check() for two seconds; a mode change changes
+		// whether the runtime step is required, so force the next poll to refresh.
+		l.checkMu.Lock()
+		l.checkAt = time.Time{}
+		l.checkSteps = nil
+		l.checkMu.Unlock()
+	}
+	return nil
 }
 
 func (l *Launcher) DownloadDir() string {
@@ -933,6 +980,11 @@ func (l *Launcher) Console() []string  { return l.progress.logLines() }
 
 func (l *Launcher) EnsureStartupRegistry() {}
 func (l *Launcher) MaybeAutoStartQSICK() {
+	// Do not auto-launch until the user has selected a startup mode.
+	if !l.StartupModeKnown() {
+		l.progress.logf("尚未选择启动模式，暂不自动启动 QSICK")
+		return
+	}
 	if l.AutoStartQSICK() && l.Ready() {
 		_, _ = l.Start()
 	}

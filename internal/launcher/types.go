@@ -43,6 +43,12 @@ type Settings struct {
 	AutoStartQSICK   bool           `json:"auto_start_qsick"`
 	StartWithWindows bool           `json:"start_with_windows"`
 	Server           ServerSettings `json:"server"`
+	// StartupMode is "normal" or "signature"; omitted until the user chooses.
+	// Existing configs without the key must trigger the startup prompt.
+	StartupMode string `json:"startup_mode,omitempty"`
+	// startupModePresent records whether the raw JSON had the startup_mode key.
+	// It is used only for prompt detection and is never serialized.
+	startupModePresent bool
 }
 
 // ServerInput is sent by the setup gate.
@@ -124,6 +130,8 @@ type Info struct {
 		Bytes    int64  `json:"bytes"`
 		Files    int    `json:"files"`
 		Measured bool   `json:"measured"`
+		// Skipped means signature mode skipped the LinuxQQ client requirement.
+		Skipped bool `json:"skipped"`
 	} `json:"runtime"`
 	WebUI struct {
 		URL  string `json:"url"`
@@ -144,6 +152,8 @@ type Info struct {
 	Disk     DiskSnapshot      `json:"disk"`
 	Settings Settings          `json:"settings"`
 	Server   ServerState       `json:"server"`
+	// StartupModeMissing means settings.json has no startup_mode key yet.
+	StartupModeMissing bool `json:"startup_mode_missing"`
 }
 
 type Progress struct {
@@ -337,6 +347,11 @@ const (
 	ThemeSystem    = "system"
 	ThemeLight     = "light"
 	ThemeDark      = "dark"
+
+	// StartupModeNormal keeps the existing launch command; StartupModeSignature
+	// appends --signature and skips the LinuxQQ runtime requirement.
+	StartupModeNormal    = "normal"
+	StartupModeSignature = "signature"
 )
 
 var (

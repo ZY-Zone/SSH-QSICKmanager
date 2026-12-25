@@ -69,6 +69,7 @@
           <dl class="info-list">
             <div><dt>版本</dt><dd id="info-launcher">—</dd></div>
             <div><dt>安装目录</dt><dd id="info-dir">—</dd></div>
+            <div><dt>启动模式</dt><dd id="info-startup-mode">—</dd></div>
             <div><dt>主题</dt><dd id="info-theme">—</dd></div>
             <div><dt>构建</dt><dd id="info-build">—</dd></div>
           </dl>
@@ -287,6 +288,15 @@
 
         <section class="card glass">
           <h2>启动</h2>
+          <label class="field">
+            <span>启动模式</span>
+            <select id="startup-mode">
+              <option value="">请选择启动模式</option>
+              <option value="normal">常规模式</option>
+              <option value="signature">签名模式</option>
+            </select>
+          </label>
+          <small class="hint" style="display:block;margin:6px 0 14px">常规模式使用 QQ 客户端；签名模式不依赖 QQ 客户端，启动 QSICK 时会追加 --signature 参数</small>
           <label class="switch-row" for="start-with-windows">
             <span>
               <strong>开机自启动</strong>

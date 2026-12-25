@@ -125,6 +125,9 @@ func (l *Launcher) quickRemoteContext() (context.Context, context.CancelFunc) {
 // the SSH server's loopback. A session is online only when its DLL answers
 // login.info with a real uin; a stale login-boot.json is not enough.
 func (l *Launcher) QuickConfigAccounts() ([]QuickConfigAccount, error) {
+	if l.signatureMode() {
+		return nil, errors.New("签名模式不依赖 LinuxQQ 客户端，已跳过 Pipe 会话扫描")
+	}
 	dir := strings.TrimSpace(l.installDir())
 	if dir == "" {
 		return nil, errors.New("服务器安装目录为空，请先连接服务器")

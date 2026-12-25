@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -114,6 +115,15 @@ func ensureTray() {
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				if _, err := app.Start(); err != nil {
 					log.Printf("托盘启动 QSICK 失败：%v", err)
+					if errors.Is(err, launcher.ErrStartupModeRequired) {
+						// 模式未选：把主窗口叫出来并让它弹出选择提示。
+						showMain()
+						if mainWin != nil {
+							if _, evalErr := mainWin.Page().Eval("window.promptStartupMode && window.promptStartupMode()"); evalErr != nil {
+								log.Printf("提示选择启动模式失败：%v", evalErr)
+							}
+						}
+					}
 					return
 				}
 				showMain()
@@ -277,6 +287,12 @@ func main() {
 	baseURL = server
 
 	mygo.App.WhenReady(func() {
+		// 启动模式决定自检流程（签名模式跳过 QQ/pipe 检查），所以必须在
+		// app.Ready()/Check() 之前解决；未配置时直接弹出独立的小窗口选择。
+		if !app.EnsureStartupModeSelected() {
+			quitApp()
+			return
+		}
 		// 主窗口先建好但隐藏：向导完成后立刻显示，不需要再等页面加载。
 		mainWin = mygo.NewWindow(mygo.WindowOptions{
 			Title:           "SSH-QSICK 启动器",
@@ -315,6 +331,8 @@ func main() {
 		// 否则先走小窗向导，主窗口保持隐藏（托盘也要等主窗口出现才注册）。
 		app.EnsureStartupRegistry()
 		if app.Ready() {
+			// 启动模式已在 WhenReady 开头的小窗口里解决，这里只需按
+			// 是否登录自启决定静默驻留托盘还是显示主窗口。
 			if launchedByWindows() {
 				// 登录自启：不弹窗，托盘常驻，需要时再从托盘打开。
 				ensureTray()

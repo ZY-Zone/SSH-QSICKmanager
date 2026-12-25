@@ -20,6 +20,9 @@ import (
 const serverRepoURL = "https://github.com/ZY-Zone/QSICK--QQ_NT-Bridge.git"
 const serverArchiveURL = "https://github.com/ZY-Zone/QSICK--QQ_NT-Bridge/archive/refs/heads/main.tar.gz"
 
+// ErrStartupModeRequired means the user has not chosen a startup mode yet.
+var ErrStartupModeRequired = errors.New("请先选择启动模式（常规模式或签名模式）")
+
 func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
@@ -260,9 +263,23 @@ func (l *Launcher) InstallQSICK() string {
 			l.progress.logf("停止旧 QSICK 失败，继续更新：%v", err)
 		}
 		l.invalidateRunStatus()
-		q := shellQuote(dir)
-		uvEnv := uvIndexEnv(l.uvIndexURL())
-		script := fmt.Sprintf(linuxQQDepsShell+`set -e
+		script := remoteInstallScript(dir, uvIndexEnv(l.uvIndexURL()), l.startupMode())
+		if err := l.streamRemote(ctx, "qsick", script, nil); err != nil {
+			return err
+		}
+		l.progress.finish("服务器上的 QSICK 已安装")
+		return nil
+	})
+	return "started"
+}
+
+// remoteInstallScript builds the remote install/update script. Signature mode
+// omits the LinuxQQ helper definitions and the GTK/NSS/X11 dependency install;
+// everything else (source checkout and uv sync) is unchanged.
+func remoteInstallScript(dir, uvEnv, startupMode string) string {
+	q := shellQuote(dir)
+	repo := shellQuote(serverRepoURL)
+	return fmt.Sprintf(linuxQQDepsPrelude(startupMode)+`set -e
 mkdir -p %s
 command -v git >/dev/null 2>&1 || {
   if command -v apt-get >/dev/null 2>&1; then
@@ -293,10 +310,7 @@ if ! command -v node >/dev/null 2>&1 || ! command -v Xvfb >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then apk add nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; else sudo -n apk add nodejs npm xvfb ffmpeg dpkg binutils tar xz screen; fi
   fi
 fi
-if qsick_linuxqq_libs_missing; then
-  qsick_linuxqq_install_deps
-fi
-if [ -d %s/.git ]; then
+%sif [ -d %s/.git ]; then
   git -C %s remote set-url origin %s
   git -C %s fetch --depth 1 origin main
   git -C %s reset --hard origin/main
@@ -310,17 +324,14 @@ if [ -f %s/pyproject.toml ]; then
   export PATH="$HOME/.local/bin:$PATH"
   %suv sync
 fi
-`, q, q, q, shellQuote(serverRepoURL), q, q, q, shellQuote(serverRepoURL), q, q, q, uvEnv)
-		if err := l.streamRemote(ctx, "qsick", script, nil); err != nil {
-			return err
-		}
-		l.progress.finish("服务器上的 QSICK 已安装")
-		return nil
-	})
-	return "started"
+`, q, linuxQQDepsInstallCall(startupMode), q, q, repo, q, q, q, repo, q, q, q, uvEnv)
 }
 
 func (l *Launcher) FetchRuntime() string {
+	if l.signatureMode() {
+		l.progress.logf("签名模式不依赖 LinuxQQ 客户端，已跳过运行时下载")
+		return "skipped"
+	}
 	l.background("runtime", func(ctx context.Context) error {
 		l.mu.Lock()
 		dir := l.settings.InstallDir
@@ -581,39 +592,19 @@ func (l *Launcher) OpenWebUI() string         { return l.WebUIURL() }
 func (l *Launcher) WebUIPort() int            { return defaultWebUIPort }
 
 func (l *Launcher) Start() (string, error) {
+	// Re-read persisted settings on every start (including Restart) so the
+	// selected mode is always honored, and never launch before it is known.
+	mode := l.persistedStartupMode()
+	if mode == "" {
+		return "", ErrStartupModeRequired
+	}
 	l.mu.Lock()
 	dir := l.settings.InstallDir
 	l.mu.Unlock()
 	if dir == "" {
 		return "", errorsNew("还没有可用的服务器安装目录")
 	}
-	q := shellQuote(dir)
-	// screen is deliberate: closing SSH-QSICKmanager must not terminate QSICK.
-	// The session stays on the server after the SSH client (and the manager)
-	// disappear, and the next manager can find it again.
-	script := fmt.Sprintf(linuxQQDepsShell+`set -e
-cd %s
-mkdir -p logs
-if [ ! -x .venv/bin/python ]; then
-  echo "服务器依赖尚未同步，请先在向导里完成依赖库同步" >&2
-  exit 1
-fi
-if ! command -v screen >/dev/null 2>&1; then
-  echo "screen is not installed; install it with the distribution package manager" >&2
-  exit 1
-fi
-if qsick_linuxqq_libs_missing; then
-  qsick_linuxqq_install_deps
-fi
-if screen -ls 2>/dev/null | grep -q '[.]qsick-manager'; then
-  echo already
-  exit 0
-fi
-export PATH="$HOME/.local/bin:$PATH"
-chmod +x start.sh
-screen -L -dmS qsick-manager sh -lc 'export PATH="$HOME/.local/bin:$PATH" && export PYTHONPATH="$PWD/src" && exec uv run --no-sync qsick'
-echo started
-`, q)
+	script := remoteStartScript(dir, mode)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	output, err := l.run(ctx, script)
@@ -631,6 +622,46 @@ echo started
 		l.progress.logf("服务器上的 qsick-manager screen 会话已经存在")
 	}
 	return l.WebUIURL(), nil
+}
+
+// remoteQSICKStartCommand is the command run inside the persistent screen
+// session. Normal mode keeps the exact existing command; signature mode only
+// appends --signature.
+func remoteQSICKStartCommand(startupMode string) string {
+	command := `export PATH="$HOME/.local/bin:$PATH" && export PYTHONPATH="$PWD/src" && exec uv run --no-sync qsick`
+	if startupMode == StartupModeSignature {
+		command += " --signature"
+	}
+	return command
+}
+
+// remoteStartScript builds the remote start script. Signature mode skips the
+// LinuxQQ runtime-library check/install and passes --signature to QSICK.
+func remoteStartScript(dir, startupMode string) string {
+	q := shellQuote(dir)
+	// screen is deliberate: closing SSH-QSICKmanager must not terminate QSICK.
+	// The session stays on the server after the SSH client (and the manager)
+	// disappear, and the next manager can find it again.
+	return fmt.Sprintf(linuxQQDepsPrelude(startupMode)+`set -e
+cd %s
+mkdir -p logs
+if [ ! -x .venv/bin/python ]; then
+  echo "服务器依赖尚未同步，请先在向导里完成依赖库同步" >&2
+  exit 1
+fi
+if ! command -v screen >/dev/null 2>&1; then
+  echo "screen is not installed; install it with the distribution package manager" >&2
+  exit 1
+fi
+%sif screen -ls 2>/dev/null | grep -q '[.]qsick-manager'; then
+  echo already
+  exit 0
+fi
+export PATH="$HOME/.local/bin:$PATH"
+chmod +x start.sh
+screen -L -dmS qsick-manager sh -lc '%s'
+echo started
+`, q, linuxQQDepsInstallCall(startupMode), remoteQSICKStartCommand(startupMode))
 }
 
 func (l *Launcher) stopRemote(force bool) error {

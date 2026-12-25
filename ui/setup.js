@@ -184,6 +184,8 @@ function currentSettings(overrides = {}) {
     skip_update_check: Boolean(settings.skip_update_check),
     start_with_windows: Boolean(settings.start_with_windows),
     auto_start_qsick: Boolean(settings.auto_start_qsick),
+    // 没选过时保持空串；后端会保持"未知"并省略写盘，绝不默认成 normal。
+    startup_mode: settings.startup_mode || "",
     ...overrides,
   };
 }
@@ -372,6 +374,32 @@ function showModal(title, body, actions) {
   el("modal").hidden = false;
 }
 
+// 启动模式：首次启动（配置里没有 startup_mode 键）时必须先二选一，
+// 而且在用户选好之前不能发起第一次 Launcher.Check。
+let startupPromptOpen = false;
+
+function promptStartupMode() {
+  if (startupPromptOpen) return;
+  startupPromptOpen = true;
+  showModal("选择启动模式", "请选择 QSICK 的启动模式：常规模式使用 QQ 客户端；签名模式不依赖 QQ 客户端，启动时会向 QSICK 传递 --signature 参数。之后可在启动器设置里更改。", [
+    { label: "常规模式", onClick: () => chooseStartupMode("normal") },
+    { label: "签名模式", kind: "primary", onClick: () => chooseStartupMode("signature") },
+  ]);
+}
+
+async function chooseStartupMode(mode) {
+  try {
+    await call("Launcher.SetStartupMode", mode);
+    startupPromptOpen = false;
+    log("启动模式：" + (mode === "signature" ? "签名模式" : "常规模式"));
+    await refresh();
+  } catch (error) {
+    showModal("保存启动模式失败", describe(error), [
+      { label: "重试", kind: "primary", onClick: () => chooseStartupMode(mode) },
+    ]);
+  }
+}
+
 // checkUpdate 只在向导打开时查一次远端：每次轮询都打 GitHub API 既慢又限流。
 async function refresh() {
   if (!serverReady) return;
@@ -388,6 +416,16 @@ async function refresh() {
     el("logo").src = "icon.png";
     el("dir-text").textContent = info.install_dir || "尚未选择安装目录";
     el("dir-text").title = info.install_dir || "";
+    // 首次启动：先让用户选启动模式并立即保存，然后才做第一次环境检查。
+    if (info.startup_mode_missing) {
+      promptStartupMode();
+      return;
+    }
+    // 主界面已经选好模式时，关掉这里可能残留的模式提示。
+    if (startupPromptOpen && el("modal-title").textContent === "选择启动模式") {
+      el("modal").hidden = true;
+    }
+    startupPromptOpen = false;
     state.steps = await call("Launcher.Check");
     state.progress = await call("Launcher.Progress");
     pump();
@@ -615,7 +653,13 @@ el("btn-fix").onclick = fix;
 el("btn-file").onclick = useExistingInstaller;
 el("btn-dir-qsick").onclick = chooseExistingQSICK;
 el("btn-skip").onclick = skipCurrentStep;
-el("modal").onclick = (event) => { if (event.target === el("modal")) el("modal").hidden = true; };
+el("modal").onclick = (event) => {
+  if (event.target !== el("modal")) return;
+  // 启动模式必须二选一，点遮罩不能把提示关掉。
+  const title = el("modal-title").textContent;
+  if (title === "选择启动模式" || title === "保存启动模式失败") return;
+  el("modal").hidden = true;
+};
 
 enhanceSelects();
 if (el("server-auth")) el("server-auth").onchange = syncServerAuth;
